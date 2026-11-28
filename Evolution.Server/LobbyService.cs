@@ -41,6 +41,11 @@ public sealed class LobbyService(IHubContext<GameHub, IGameClientEvents> hubCont
                     return new LobbyResult(null, null, LobbyError.RoomNotFound);
                 }
 
+                if (existingRoom.Match is not null)
+                {
+                    return new LobbyResult(null, null, LobbyError.MatchAlreadyStarted);
+                }
+
                 if (existingRoom.Players.Count >= MaxPlayers)
                 {
                     return new LobbyResult(null, null, LobbyError.RoomFull);
@@ -58,11 +63,91 @@ public sealed class LobbyService(IHubContext<GameHub, IGameClientEvents> hubCont
 
             var player = new LobbyPlayer(Guid.NewGuid(), playerName.Trim());
             room.Players.Add(connectionId, player);
+            room.HostConnectionId ??= connectionId;
             roomsByConnection.Add(connectionId, room);
 
             var snapshot = room.Snapshot();
             await hubContext.Clients.Group(room.Code).LobbyUpdated(snapshot);
             return new LobbyResult(snapshot, player.PlayerId, null);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    public async Task<GameCommandResult> StartMatchAsync(string connectionId, CancellationToken cancellationToken)
+    {
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!roomsByConnection.TryGetValue(connectionId, out var room))
+            {
+                return new GameCommandResult(GameError.NotInRoom);
+            }
+
+            if (connectionId != room.HostConnectionId)
+            {
+                return new GameCommandResult(GameError.NotRoomHost);
+            }
+
+            if (room.Match is not null)
+            {
+                return new GameCommandResult(GameError.MatchAlreadyStarted);
+            }
+
+            if (room.Players.Count < 2)
+            {
+                return new GameCommandResult(GameError.NotEnoughPlayers);
+            }
+
+            var participants = room.Players.OrderByDescending(player => player.Key == connectionId)
+                .Select(player => player.Value);
+            var match = new GameRules(room.Code, participants);
+            room.Match = match;
+            await hubContext.Clients.Group(room.Code).MatchUpdated(match.Snapshot());
+            foreach (var (recipient, player) in room.Players)
+            {
+                await hubContext.Clients.Client(recipient).TrayUpdated(match.TrayFor(player.PlayerId));
+            }
+
+            return new GameCommandResult(null);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    internal async Task<GameCommandResult> PlayAsync(string connectionId,
+        Func<GameRules, Guid, GameError?> command, bool trayChanged, CancellationToken cancellationToken)
+    {
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!roomsByConnection.TryGetValue(connectionId, out var room))
+            {
+                return new GameCommandResult(GameError.NotInRoom);
+            }
+
+            if (room.Match is not { } match)
+            {
+                return new GameCommandResult(GameError.MatchNotStarted);
+            }
+
+            var playerId = room.Players[connectionId].PlayerId;
+            if (command(match, playerId) is { } error)
+            {
+                return new GameCommandResult(error);
+            }
+
+            await hubContext.Clients.Group(room.Code).MatchUpdated(match.Snapshot());
+            if (trayChanged)
+            {
+                await hubContext.Clients.Client(connectionId).TrayUpdated(match.TrayFor(playerId));
+            }
+
+            return new GameCommandResult(null);
         }
         finally
         {
@@ -80,6 +165,7 @@ public sealed class LobbyService(IHubContext<GameHub, IGameClientEvents> hubCont
                 return;
             }
 
+            var player = room.Players[connectionId];
             room.Players.Remove(connectionId);
             if (room.Players.Count == 0)
             {
@@ -87,7 +173,20 @@ public sealed class LobbyService(IHubContext<GameHub, IGameClientEvents> hubCont
                 return;
             }
 
-            await hubContext.Clients.Group(room.Code).LobbyUpdated(room.Snapshot());
+            if (room.HostConnectionId == connectionId)
+            {
+                room.HostConnectionId = room.Players.Keys.First();
+            }
+
+            if (room.Match is { } match)
+            {
+                match.Disconnect(player.PlayerId);
+                await hubContext.Clients.Group(room.Code).MatchUpdated(match.Snapshot());
+            }
+            else
+            {
+                await hubContext.Clients.Group(room.Code).LobbyUpdated(room.Snapshot());
+            }
         }
         finally
         {
@@ -111,7 +210,12 @@ public sealed class LobbyService(IHubContext<GameHub, IGameClientEvents> hubCont
     {
         public string Code { get; } = code;
         public Dictionary<string, LobbyPlayer> Players { get; } = new();
+        public string? HostConnectionId { get; set; }
+        public GameRules? Match { get; set; }
 
-        public LobbySnapshot Snapshot() => new(Code, Players.Values.ToArray());
+        public LobbySnapshot Snapshot() => new(Code, Players.Values.ToArray())
+        {
+            HostPlayerId = Players[HostConnectionId!].PlayerId
+        };
     }
 }
