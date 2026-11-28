@@ -3,6 +3,7 @@
 @using Evolution.Shared
 @implements IDisposable
 @inject GameClient Client
+@inject NavigationManager Navigation
 
 <PageTitle>Вход · Эволюция</PageTitle>
 
@@ -24,7 +25,7 @@
                 <label class="form-label mt-4" for="room-code">Код комнаты</label>
                 <div class="input-group">
                     <input class="form-control" id="room-code" autocomplete="off" spellcheck="false"
-                           minlength="6" maxlength="6" required @bind="code" @bind:event="oninput" />
+                           required @bind="code" @bind:event="oninput" />
                     <button class="btn btn-outline-primary" type="submit">Подключиться</button>
                 </div>
             </fieldset>
@@ -34,6 +35,16 @@
     {
         <h2 class="h5">Комната <strong>@lobby.RoomCode</strong></h2>
         <p>Передайте код другим игрокам.</p>
+        @if (Client.Match is not null)
+        {
+            <a class="btn btn-primary mb-3" href="game">Перейти к игре</a>
+        }
+        else if (Client.PlayerId == lobby.HostPlayerId)
+        {
+            <button class="btn btn-primary mb-3" disabled="@(busy || lobby.Players.Count < 2)" @onclick="StartMatch">
+                Начать игру
+            </button>
+        }
 
         <div aria-live="polite">
             <h3 class="h6">Игроки (@lobby.Players.Count)</h3>
@@ -63,6 +74,7 @@
     protected override void OnInitialized()
     {
         Client.LobbyUpdated += OnLobbyUpdated;
+        Client.MatchChanged += OnMatchChanged;
         lobby = Client.Lobby;
     }
 
@@ -94,6 +106,7 @@
                     LobbyError.InvalidPlayerName => "Проверьте имя игрока.",
                     LobbyError.RoomNotFound => "Комната с таким кодом не найдена.",
                     LobbyError.RoomFull => "В комнате нет свободных мест.",
+                    LobbyError.MatchAlreadyStarted => "Матч в этой комнате уже начался.",
                     LobbyError.AlreadyInRoom => "Вы уже находитесь в комнате.",
                     _ => "Не удалось войти в комнату."
                 };
@@ -122,9 +135,36 @@
         StateHasChanged();
     });
 
+    private async Task StartMatch()
+    {
+        busy = true;
+        message = null;
+        try
+        {
+            var result = await Client.StartMatch();
+            if (result.Error is { } error)
+                message = $"Не удалось начать игру ({error}).";
+        }
+        catch (Exception)
+        {
+            message = "Не удалось выполнить запрос к серверу.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void OnMatchChanged() => _ = InvokeAsync(() =>
+    {
+        if (!disposed && Client.PlayerId is not null && Client.Match is not null && Client.Tray is not null)
+            Navigation.NavigateTo("game");
+    });
+
     public void Dispose()
     {
         disposed = true;
         Client.LobbyUpdated -= OnLobbyUpdated;
+        Client.MatchChanged -= OnMatchChanged;
     }
 }

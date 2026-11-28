@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../Evolution/Evolution.csproj" />
     <ProjectReference Include="../Evolution.Shared/Evolution.Shared.csproj" />
   </ItemGroup>
 

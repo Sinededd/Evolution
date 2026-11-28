@@ -1,0 +1,110 @@
+@page "/game"
+@using Evolution.Components
+@using Evolution.Services
+@using Evolution.Shared
+@layout BoardLayout
+@implements IDisposable
+@inject GameClient Client
+
+<PageTitle>Игра · Эволюция</PageTitle>
+
+@if (Client.Match is { } match && Client.PlayerId is Guid playerId)
+{
+    <GameBoard Snapshot="BuildBoard(match)" PlayerId="playerId" Turn="match.TurnNumber"
+               ShowTimer="false" AllowEmptyConfirm="true"
+               CanPlay="@(!busy && match.CurrentPlayerId == playerId && match.Result is null)"
+               StarterName="@StarterName(match, playerId)"
+               OnPlace="Place" OnConfirm="Confirm" />
+
+    @if (message is not null)
+    {
+        <p class="alert alert-warning m-3" role="alert">@message</p>
+    }
+    @if (match.Result is not null)
+    {
+        <p class="alert alert-info m-3" role="status">Партия завершена.</p>
+    }
+}
+else
+{
+    <main class="p-4">
+        <h1>Игровое поле</h1>
+        <p>Активная партия недоступна.</p>
+        <a href="">Вернуться в лобби</a>
+    </main>
+}
+
+@code {
+    private bool busy;
+    private string? message;
+
+    protected override void OnInitialized() => Client.MatchChanged += OnMatchChanged;
+
+    private void OnMatchChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Client.MatchChanged -= OnMatchChanged;
+
+    private BoardSnapshot BuildBoard(MatchSnapshot match) => new(
+        match.Players.Select(player => new BoardPlayer(player.PlayerId, player.Name)).ToArray(),
+        match.Players.SelectMany(player => player.Animals.Select(animal =>
+        {
+            var slots = new string?[animal.SlotCount];
+            foreach (var modification in animal.Modifications)
+                slots[modification.SlotIndex] = NameOf(modification.Type);
+
+            return new BoardAnimal(animal.AnimalId, player.PlayerId, slots, animal.SlotCount);
+        })).ToArray(),
+        Client.Tray?.Tiles.Select(tile => new BoardModification(tile.TileId, NameOf(tile.Type))).ToArray() ?? []);
+
+    private static string? StarterName(MatchSnapshot match, Guid playerId) =>
+        match.Players.FirstOrDefault(player => player.PlayerId == playerId)?.StarterModification is { } type
+            ? NameOf(type)
+            : null;
+
+    private Task Place(PlaceSelection selection) => Send(turn => Client.PlaceModification(
+        new PlaceModificationRequest(turn, selection.ModificationId, selection.AnimalId, selection.SlotIndex)));
+
+    private Task Confirm() => Send(turn => Client.ConfirmTurn(new ConfirmTurnRequest(turn)));
+
+    private async Task Send(Func<int, Task<GameCommandResult>> command)
+    {
+        if (busy || Client.Match is not { } match || match.CurrentPlayerId != Client.PlayerId || match.Result is not null)
+            return;
+
+        busy = true;
+        message = null;
+        try
+        {
+            var result = await command(match.TurnNumber);
+            if (result.Error is { } error)
+                message = error switch
+                {
+                    GameError.NotYourTurn or GameError.StaleTurn => "Сейчас ходит другой игрок.",
+                    GameError.TileUnavailable => "Этой модификации уже нет в лотке.",
+                    GameError.SlotOccupied => "Эта ячейка уже занята.",
+                    _ => $"Сервер отклонил действие ({error})."
+                };
+        }
+        catch (Exception)
+        {
+            message = "Не удалось выполнить запрос к серверу.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string NameOf(ModificationType type) => type switch
+    {
+        ModificationType.Shell => "Панцирь",
+        ModificationType.KeenSight => "Зоркость",
+        ModificationType.Wings => "Крылья",
+        ModificationType.Fangs => "Клыки",
+        ModificationType.Legs => "Лапы",
+        ModificationType.Mimicry => "Мимикрия",
+        ModificationType.Tail => "Хвост",
+        ModificationType.Predator => "Хищник",
+        _ => type.ToString()
+    };
+}
