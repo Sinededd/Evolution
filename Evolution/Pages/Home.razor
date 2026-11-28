@@ -1,69 +1,151 @@
 @page "/"
+@using System.Globalization
 @using Evolution.Services
 @using Evolution.Shared
 @implements IDisposable
 @inject GameClient Client
 @inject NavigationManager Navigation
 
-<PageTitle>Вход · Эволюция</PageTitle>
+@layout BoardLayout
+@inject IJSRuntime JS
 
-<section class="entry">
-    <h1>Эволюция</h1>
+<PageTitle>@(lobby is null ? "Вход · Эволюция" : "Лобби · Эволюция")</PageTitle>
 
-    @if (lobby is null)
-    {
-        <form @onsubmit="JoinRoom" @onsubmit:preventDefault>
-            <fieldset disabled="@busy">
-                <label class="form-label" for="player-name">Имя игрока</label>
-                <input class="form-control" id="player-name" autocomplete="nickname"
-                       maxlength="40" required @bind="name" @bind:event="oninput" />
+<main class="lobby-page">
+    <header class="lobby-header">
+        <a class="brand" href=""><span><img src="images/board/ff3ca.svg" alt="" /></span>Эволюция</a>
+        <a class="demo-link" href="game-board-demo">Демо поля <span aria-hidden="true">↗</span></a>
+    </header>
 
-                <button class="btn btn-primary mt-3" type="button" @onclick="CreateRoom">
-                    Создать комнату
-                </button>
-
-                <label class="form-label mt-4" for="room-code">Код комнаты</label>
-                <div class="input-group">
-                    <input class="form-control" id="room-code" autocomplete="off" spellcheck="false"
-                           required @bind="code" @bind:event="oninput" />
-                    <button class="btn btn-outline-primary" type="submit">Подключиться</button>
-                </div>
-            </fieldset>
-        </form>
-    }
-    else
-    {
-        <h2 class="h5">Комната <strong>@lobby.RoomCode</strong></h2>
-        <p>Передайте код другим игрокам.</p>
-        @if (Client.Match is not null)
-        {
-            <a class="btn btn-primary mb-3" href="game">Перейти к игре</a>
-        }
-        else if (Client.PlayerId == lobby.HostPlayerId)
-        {
-            <button class="btn btn-primary mb-3" disabled="@(busy || lobby.Players.Count < 2)" @onclick="StartMatch">
-                Начать игру
-            </button>
-        }
-
-        <div aria-live="polite">
-            <h3 class="h6">Игроки (@lobby.Players.Count)</h3>
-            <ul class="list-group">
-                @foreach (var player in lobby.Players)
+    <div class="lobby-grid">
+        <section class="lobby-cover" aria-labelledby="lobby-title">
+            <div class="cover-heading">
+                <h1 id="lobby-title">@(lobby is null ? "Эволюция" : "Игровое лобби")</h1>
+                @if (lobby is null)
                 {
-                    <li class="list-group-item" @key="player.PlayerId">@player.Name</li>
+                    <p>Создай комнату или присоединись к друзьям.</p>
                 }
-            </ul>
-        </div>
-    }
+            </div>
+            <div class="cover-art" aria-hidden="true">
+                <img class="art-ring" src="images/board/67dc5.svg" alt="" />
+                <img class="art-guide" src="images/board/f56a0.svg" alt="" />
+                <img class="art-animal" src="images/board/73b49.svg" alt="" />
+            </div>
+            @if (lobby is not null)
+            {
+                <div class="room-share">
+                    <div>
+                        <span id="room-code-label">Код комнаты</span>
+                        <strong aria-labelledby="room-code-label">@lobby.RoomCode</strong>
+                    </div>
+                    <button type="button" class="copy" @onclick="CopyRoomCode">
+                        @(copyStatus == "Код скопирован." ? "Скопировано" : "Копировать")
+                    </button>
+                </div>
+                <span class="copy-status" role="status">@copyStatus</span>
+            }
+        </section>
 
-    @if (message is not null)
-    {
-        <p class="text-danger mt-3" role="alert">@message</p>
-    }
-</section>
+        <section class="lobby-panel" aria-labelledby="panel-title">
+            @if (lobby is null)
+            {
+                <h2 id="panel-title">Вход в игру</h2>
+                <form @onsubmit="JoinRoom" @onsubmit:preventDefault>
+                    <fieldset disabled="@busy">
+                        <label for="player-name">Имя игрока</label>
+                        <input id="player-name" autocomplete="nickname" maxlength="40" required
+                               @bind="name" @bind:event="oninput" />
+                        <button class="primary" type="button" @onclick="CreateRoom">Создать комнату</button>
+
+                        <div class="divider"><span>или</span></div>
+                        <label for="room-code">Код комнаты</label>
+                        <input id="room-code" autocomplete="off" spellcheck="false" required
+                               @bind="code" @bind:event="oninput" />
+                        <button class="secondary" type="submit">Подключиться</button>
+                    </fieldset>
+                </form>
+            }
+            else
+            {
+                <div class="roster-heading">
+                    <h2 id="panel-title">Игроки</h2>
+                    <span aria-label="@($"Занято мест: {lobby.Players.Count} из {RoomCapacity}")">@lobby.Players.Count / @RoomCapacity</span>
+                </div>
+                <ul class="roster" aria-live="polite">
+                    @foreach (var player in lobby.Players)
+                    {
+                        <li @key="player.PlayerId">
+                            <span class="player-icon" aria-hidden="true">@PlayerInitial(player.Name)</span>
+                            <strong>@player.Name</strong>
+                            @if (player.PlayerId == Client.PlayerId)
+                            {
+                                <span class="tag">Вы</span>
+                            }
+                            @if (player.PlayerId == lobby.HostPlayerId)
+                            {
+                                <span class="tag host">Создатель</span>
+                            }
+                        </li>
+                    }
+                    @for (var slot = lobby.Players.Count; slot < RoomCapacity; slot++)
+                    {
+                        <li class="empty-slot"><span class="player-icon" aria-hidden="true">+</span>Свободное место</li>
+                    }
+                </ul>
+
+                <footer class="lobby-actions">
+                    @if (Client.Match is not null)
+                    {
+                        <a class="primary" href="game">Перейти к игре</a>
+                    }
+                    else
+                    {
+                        <p role="status">@(lobby.Players.Count < 2
+                            ? "Для начала игры нужно минимум два игрока."
+                            : Client.PlayerId == lobby.HostPlayerId
+                                ? "Можно начинать игру."
+                                : "Ожидаем, пока создатель начнёт игру.")</p>
+                        @if (Client.PlayerId == lobby.HostPlayerId)
+                        {
+                            <button class="primary" disabled="@(busy || lobby.Players.Count < 2)" @onclick="StartMatch">
+                                Начать игру <span aria-hidden="true">→</span>
+                            </button>
+                        }
+                    }
+                </footer>
+            }
+
+            @if (message is not null)
+            {
+                <p class="lobby-error" role="alert">@message</p>
+            }
+        </section>
+    </div>
+</main>
 
 @code {
+    private const int RoomCapacity = 4;
+    private string? copyStatus;
+
+    private static string PlayerInitial(string playerName) =>
+        string.IsNullOrWhiteSpace(playerName) ? "?" : StringInfo.GetNextTextElement(playerName.Trim()).ToUpperInvariant();
+
+    private async Task CopyRoomCode()
+    {
+        if (lobby is null)
+            return;
+
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", lobby.RoomCode);
+            copyStatus = "Код скопирован.";
+        }
+        catch (JSException)
+        {
+            copyStatus = "Скопируйте код, выделив его в карточке.";
+        }
+    }
+
     private string name = "";
     private string code = "";
     private string? message;
@@ -130,6 +212,9 @@
         var updatedLobby = Client.Lobby;
         if (lobby is not null && updatedLobby is null)
             message = "Соединение с сервером потеряно. Войдите в комнату снова.";
+
+        if (lobby?.RoomCode != updatedLobby?.RoomCode)
+            copyStatus = null;
 
         lobby = updatedLobby;
         StateHasChanged();

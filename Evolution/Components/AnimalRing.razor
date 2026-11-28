@@ -17,7 +17,7 @@
             {
                 <button type="button" aria-label="Добавить модификацию"
                         aria-disabled="@(!CanPlace ? "true" : "false")" @onclick="() => Place(slot)"
-                        @ondragover:preventDefault @ondrop="() => Place(slot)">
+                        @ondragenter:preventDefault @ondragover:preventDefault @ondrop:preventDefault @ondrop="() => Place(slot)">
                     <BoardTile Name="@preview" Compact="Compact" />
                 </button>
             }

@@ -1,7 +1,7 @@
 <div class="game-board">
     <header class="board-header">
-        <h1><a href="" aria-label="На главную"><img src="images/board/ff3ca.svg" alt="" /></a>Дикие виды</h1>
-        <div class="board-phase"><span>Ход @Turn.ToString("00")</span> Развитие</div>
+        <h1><a href="" aria-label="На главную"><img src="images/board/ff3ca.svg" alt="" /></a>Эволюция</h1>
+        <div class="board-phase"><span>Ход @Turn.ToString("00")</span> @(PhaseLabel ?? "Развитие")</div>
     </header>
 
     <section aria-label="Соперники" class="opponents">
@@ -67,7 +67,7 @@
                             OnPlace="slot => Place(animal.AnimalId, slot)" @key="animal.AnimalId" />
             }
             <button class="new-animal" aria-disabled="@(!CanPlace || StarterName is not null ? "true" : "false")" @onclick="() => Place(null, 0)"
-                    @ondragover:preventDefault @ondrop="() => Place(null, 0)">
+                    @ondragenter:preventDefault @ondragover:preventDefault @ondrop:preventDefault @ondrop="() => Place(null, 0)">
                 <BoardTile Name="@((StarterName ?? (Pending is { AnimalId: null } ? PendingName : null)) ?? "Новое животное")" />
                 <strong>Новое животное</strong>
                 <small>@(StarterName is not null || Pending is { AnimalId: null } ? "Ожидает подтверждения" : "Перетащите модификацию")</small>
@@ -99,6 +99,10 @@
                 <div class="clock"><img src="images/board/0e01b.svg" alt="" /> До конца хода <strong>@TimeLeft</strong></div>
                 <progress max="84" value="@SecondsLeft" aria-label="Осталось времени"></progress>
             }
+            @if (Notice is not null)
+            {
+                <p class="board-notice" role="status">@Notice</p>
+            }
             <button class="confirm" disabled="@(!CanConfirm)" @onclick="Confirm">
                 Подтвердить ход <img src="images/board/5e106.svg" alt="" />
             </button>
@@ -111,6 +115,8 @@
     [Parameter, EditorRequired] public Guid PlayerId { get; set; }
     [Parameter] public PlaceSelection? Pending { get; set; }
     [Parameter] public int Turn { get; set; }
+    [Parameter] public string? PhaseLabel { get; set; }
+    [Parameter] public string? Notice { get; set; }
     [Parameter] public int SecondsLeft { get; set; }
     [Parameter] public bool ShowTimer { get; set; } = true;
     [Parameter] public bool CanPlay { get; set; } = true;

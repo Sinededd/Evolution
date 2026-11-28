@@ -1,3 +1,4 @@
 .tile { display: inline-grid; position: relative; place-items: center; vertical-align: middle; }
 .tile img { display: block; }
 .tile-icon { position: absolute; }
+span.tile-icon { color: #344f3d; font-weight: 700; }
