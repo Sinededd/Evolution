@@ -1,0 +1,47 @@
+<div class="animal-ring @(Compact ? "compact" : "")">
+    <img class="ring-core" src="@($"images/board/{(Compact ? "40972" : "67dc5")}.svg")" alt="" />
+    @if (!Compact)
+    {
+        <img class="ring-guide" src="images/board/f56a0.svg" alt="" />
+    }
+    <img class="silhouette" src="@($"images/board/{(Compact ? CompactSilhouette : "73b49")}.svg")" alt="Животное" />
+    @for (var index = 0; index < Slots.Length; index++)
+    {
+        var name = Animal.Modifications.ElementAtOrDefault(index);
+        var preview = index == Animal.Modifications.Count ? Preview : null;
+        var (x, y) = Slots[index];
+        <div class="ring-slot" style="@($"--x:{x}%;--y:{y}%")">
+            @if (index == Animal.Modifications.Count && !Compact)
+            {
+                <button type="button" aria-label="Добавить модификацию"
+                        aria-disabled="@(!CanPlace ? "true" : "false")" @onclick="Place"
+                        @ondragover:preventDefault @ondrop="Place">
+                    <BoardTile Name="@preview" Compact="Compact" />
+                </button>
+            }
+            else
+            {
+                <span title="@(name ?? preview)"><BoardTile Name="@(name ?? preview)" Compact="Compact" /></span>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public BoardAnimal Animal { get; set; } = default!;
+    [Parameter] public bool Compact { get; set; }
+    [Parameter] public bool CanPlace { get; set; }
+    [Parameter] public string? Preview { get; set; }
+    [Parameter] public EventCallback OnPlace { get; set; }
+
+    private static readonly (int X, int Y)[] Slots =
+        [(50, 10), (68, 20), (87, 30), (87, 50), (87, 70), (68, 80),
+         (50, 90), (32, 80), (13, 70), (13, 50), (13, 30), (32, 20)];
+
+    private string CompactSilhouette => (Animal.AnimalId % 5) switch
+    {
+        0 => "55654", 1 => "53184", 2 => "2dbe7", 3 => "9d346", _ => "1039e"
+    };
+
+    private Task Place() => OnPlace.InvokeAsync();
+}

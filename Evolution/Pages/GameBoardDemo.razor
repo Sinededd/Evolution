@@ -1,25 +1,54 @@
 @page "/game-board-demo"
 @using Evolution.Components
+@layout BoardLayout
+@implements IDisposable
 
 <PageTitle>Демо игрового поля · Эволюция</PageTitle>
 
-<h1>Демо игрового поля</h1>
-<p>Выберите модификацию, затем создайте животное или добавьте свойство к существующему. Подтвердите ход, чтобы увидеть результат.</p>
-
 <GameBoard Snapshot="snapshot" PlayerId="CurrentPlayerId" Pending="pending"
-           OnPlace="QueuePlacement" OnConfirm="ConfirmTurn" />
+           Turn="turn" SecondsLeft="secondsLeft" OnPlace="QueuePlacement" OnConfirm="ConfirmTurn" />
 
 @code {
     private static readonly Guid CurrentPlayerId = Guid.Parse("00000000-0000-0000-0000-000000000001");
-    private static readonly Guid OpponentId = Guid.Parse("00000000-0000-0000-0000-000000000002");
+    private static readonly Guid MiraId = Guid.Parse("00000000-0000-0000-0000-000000000002");
+    private static readonly Guid JanId = Guid.Parse("00000000-0000-0000-0000-000000000003");
+    private static readonly Guid LeiaId = Guid.Parse("00000000-0000-0000-0000-000000000004");
 
     private BoardSnapshot snapshot = new(
-        [new(CurrentPlayerId, "Анна"), new(OpponentId, "Ян")],
-        [new(1, CurrentPlayerId, ["Панцирь"]), new(2, OpponentId, ["Крылья"])],
-        [new(1, "Зоркость"), new(2, "Лапы"), new(3, "Хищник")]);
+        [new(CurrentPlayerId, "Анна"), new(MiraId, "Мира"), new(JanId, "Ян"), new(LeiaId, "Лея")],
+        [
+            new(1, CurrentPlayerId, ["Панцирь"]),
+            new(2, MiraId, ["Панцирь", "Мимикрия"]), new(4, MiraId, ["Крылья", "Зоркость", "Хвост"]),
+            new(5, MiraId, ["Хвост", "Зоркость"]), new(8, MiraId, ["Лапы"]), new(10, MiraId, ["Клыки"]),
+            new(3, JanId, ["Клыки", "Лапы", "Хвост"]), new(6, JanId, ["Зоркость", "Лапы"])
+        ],
+        [new(1, "Зоркость"), new(2, "Крылья"), new(3, "Клыки"), new(4, "Лапы"), new(5, "Мимикрия"), new(6, "Хвост")]);
 
     private PlaceSelection? pending;
-    private int nextAnimalId = 3;
+    private int nextAnimalId = 11;
+    private const int TurnDuration = 84;
+    private int turn = 2;
+    private int secondsLeft = TurnDuration;
+    private readonly PeriodicTimer timer = new(TimeSpan.FromSeconds(1));
+
+    protected override void OnInitialized() => _ = TickAsync();
+
+    private async Task TickAsync()
+    {
+        while (await timer.WaitForNextTickAsync())
+        {
+            await InvokeAsync(() =>
+            {
+                if (secondsLeft == 0)
+                    return;
+
+                secondsLeft--;
+                StateHasChanged();
+            });
+        }
+    }
+
+    public void Dispose() => timer.Dispose();
 
     private void QueuePlacement(PlaceSelection selection) => pending = selection;
 
@@ -41,5 +70,7 @@
             Hand = snapshot.Hand.Where(item => item.ModificationId != modification.ModificationId).ToArray()
         };
         pending = null;
+        turn++;
+        secondsLeft = TurnDuration;
     }
 }

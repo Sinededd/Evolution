@@ -1,0 +1,33 @@
+<span class="tile @(Compact ? "compact" : "")">
+    <img src="@($"images/board/{Art.Surface}.svg")" alt="" draggable="false" />
+    @if (Art.Icon is { } icon)
+    {
+        <img class="tile-icon" src="@($"images/board/{icon}.svg")" alt="" draggable="false" />
+    }
+</span>
+
+@code {
+    [Parameter] public string? Name { get; set; }
+    [Parameter] public bool Compact { get; set; }
+
+    private (string Surface, string? Icon) Art => (Name, Compact) switch
+    {
+        ("Панцирь", false) => ("8eb52", "81554"),
+        ("Зоркость", false) => ("a14c8", "8077e"),
+        ("Крылья", false) => ("09140", "51880"),
+        ("Клыки", false) => ("bdc26", "fbc19"),
+        ("Лапы", false) => ("268e0", "a960d"),
+        ("Мимикрия", false) => ("9e2cc", "ef31d"),
+        ("Хвост", false) => ("036c3", "c5796"),
+        ("Новое животное", false) => ("577ef", "ec411"),
+        ("Панцирь", true) => ("b184a", "712a5"),
+        ("Зоркость", true) => ("9044b", "0a923"),
+        ("Крылья", true) => ("d24ff", "19d9e"),
+        ("Клыки", true) => ("9d671", "2de2f"),
+        ("Лапы", true) => ("e8b1d", "f0590"),
+        ("Мимикрия", true) => ("8fa36", "f80df"),
+        ("Хвост", true) => ("38127", "7b028"),
+        (_, true) => ("de9b2", null),
+        _ => ("bbbb8", null)
+    };
+}
