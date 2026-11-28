@@ -6,4 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="../Evolution.Shared/Evolution.Shared.csproj" />
+  </ItemGroup>
+
 </Project>
