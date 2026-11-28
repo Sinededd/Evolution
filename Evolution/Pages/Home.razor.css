@@ -7,7 +7,7 @@
     --dark: #20372c;
     --lime: #dce8cc;
     min-height: 100dvh;
-    padding: 0 clamp(18px, 4vw, 58px) 32px;
+    padding: 0 clamp(16px, 4vw, 52px) 20px;
     color: var(--ink);
     background: var(--paper);
 }
@@ -15,8 +15,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    min-height: 76px;
-    max-width: 1180px;
+    min-height: 60px;
+    max-width: 920px;
     margin: auto;
     border-bottom: 1px solid var(--border);
 }
@@ -29,10 +29,10 @@
     display: grid;
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     gap: 18px;
-    max-width: 1000px;
-    margin: clamp(30px, 7vw, 94px) auto 0;
+    max-width: 920px;
+    margin: clamp(14px, 4dvh, 36px) auto 0;
 }
-.lobby-cover, .lobby-panel { border-radius: 23px; padding: clamp(22px, 4vw, 43px); }
+.lobby-cover, .lobby-panel { border-radius: 18px; padding: clamp(16px, 3.3dvh, 28px); }
 .lobby-cover {
     display: flex;
     flex-direction: column;
@@ -41,10 +41,10 @@
     color: var(--paper);
     background: var(--dark) url('images/board/d503a.svg') center / auto 110% no-repeat;
 }
-.cover-heading h1 { margin: 0; font: clamp(2.5rem, 5vw, 4.2rem)/1 Georgia, serif; letter-spacing: -.055em; }
+.cover-heading h1 { margin: 0; font: clamp(2rem, 4.5vw, 3.15rem)/1 Georgia, serif; letter-spacing: -.055em; }
 .cover-heading p { margin: 14px 0 0; color: #d3dfd1; max-width: 25ch; }
 .cover-art {
-    width: min(100%, 265px);
+    width: min(100%, clamp(112px, 29dvh, 216px));
     aspect-ratio: 1;
     position: relative;
     display: grid;
@@ -63,7 +63,7 @@
 .copy:hover { background: #3d5549; }
 .copy-status { min-height: 1.25em; margin-top: 5px; }
 .lobby-panel { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); background: var(--surface); }
-.lobby-panel h2 { margin: 0 0 22px; font: 2rem Georgia, serif; }
+.lobby-panel h2 { margin: 0 0 14px; font: 1.7rem Georgia, serif; }
 .lobby-panel fieldset { display: grid; gap: 9px; }
 .lobby-panel label { font-size: .9rem; font-weight: 600; }
 .lobby-panel input {
@@ -93,22 +93,28 @@
 .primary:disabled, .secondary:disabled { opacity: .55; }
 .divider { display: flex; align-items: center; gap: 12px; margin: 9px 0; color: var(--muted); font-size: .85rem; }
 .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
-.roster-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 18px; }
+.roster-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .roster-heading h2 { margin: 0; }
 .roster-heading > span, .tag { padding: 3px 8px; border-radius: 20px; background: #edf1e7; font-size: .78rem; white-space: nowrap; }
 .roster { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
-.roster li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; min-height: 54px; border: 1px solid var(--border); border-radius: 11px; }
+.roster li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; min-height: 45px; border: 1px solid var(--border); border-radius: 11px; }
 .roster strong { flex: 1 1 75px; overflow-wrap: anywhere; }
-.player-icon { display: grid; place-items: center; flex: 0 0 32px; height: 32px; border-radius: 50%; background: var(--lime); font-weight: 650; }
+.player-icon { display: grid; place-items: center; flex: 0 0 28px; height: 28px; border-radius: 50%; background: var(--lime); font-weight: 650; }
 .tag.host { background: #eee6d2; }
 .roster .empty-slot { border-style: dashed; color: var(--muted); font-size: .9rem; }
 .empty-slot .player-icon { background: #edf0e7; }
-.lobby-actions { margin-top: auto; padding-top: 20px; }
+.lobby-actions { margin-top: auto; padding-top: 14px; }
 .lobby-actions p { margin: 0 0 12px; color: var(--muted); font-size: .9rem; }
 .lobby-actions .primary { width: 100%; }
 .lobby-error { color: #982d25; font-size: .9rem; margin: 12px 0 0; }
 @media (max-width: 680px) {
-    .lobby-grid { grid-template-columns: minmax(0, 1fr); margin-top: 24px; }
-    .cover-art { width: min(100%, 185px); }
+    .lobby-grid { grid-template-columns: minmax(0, 1fr); margin-top: 14px; }
+    .cover-art { width: min(100%, 125px); }
     .brand { font-size: 23px; }
+}
+
+@media (max-height: 650px) and (min-width: 681px) {
+    .lobby-panel fieldset { gap: 6px; }
+    .lobby-panel input { padding-block: 8px; }
+    .divider { margin-block: 4px; }
 }

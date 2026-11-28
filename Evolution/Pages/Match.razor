@@ -12,18 +12,12 @@
 {
     <GameBoard Snapshot="BuildBoard(match)" PlayerId="playerId" Turn="match.TurnNumber"
                ShowTimer="false" AllowEmptyConfirm="true"
+               PhaseLabel="@(match.Result is not null ? "Матч завершён" : match.CurrentPlayerId == playerId ? "Ваш ход" : "Ход соперника")"
+               Notice="@message"
                CanPlay="@(!busy && match.CurrentPlayerId == playerId && match.Result is null)"
                StarterName="@StarterName(match, playerId)"
                OnPlace="Place" OnConfirm="Confirm" />
 
-    @if (message is not null)
-    {
-        <p class="alert alert-warning m-3" role="alert">@message</p>
-    }
-    @if (match.Result is not null)
-    {
-        <p class="alert alert-info m-3" role="status">Партия завершена.</p>
-    }
 }
 else
 {
