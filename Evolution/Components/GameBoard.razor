@@ -1,0 +1,153 @@
+<div class="game-board">
+    <header class="board-header">
+        <h1><a href="" aria-label="На главную"><img src="images/board/ff3ca.svg" alt="" /></a>Дикие виды</h1>
+        <div class="board-phase"><span>Ход @Turn.ToString("00")</span> Развитие</div>
+    </header>
+
+    <section aria-label="Соперники" class="opponents">
+        <h2>Соперники</h2>
+        <div class="opponent-grid">
+            @foreach (var opponent in Snapshot.Players.Where(p => p.PlayerId != PlayerId))
+            {
+                var animals = Snapshot.Animals.Where(a => a.PlayerId == opponent.PlayerId).ToArray();
+                var offset = Math.Clamp(offsets.GetValueOrDefault(opponent.PlayerId), 0, Math.Max(0, animals.Length - 3));
+                <article @key="opponent.PlayerId">
+                    <h3>
+                        @opponent.Name
+                        @if (DemoAvatar(opponent.Name) is { } avatar)
+                        {
+                            <span class="avatar avatar-art">
+                                <img src="@($"images/board/{avatar}.svg")" alt="" />
+                                @opponent.Name.FirstOrDefault()
+                            </span>
+                        }
+                        else
+                        {
+                            <span class="avatar">@opponent.Name.FirstOrDefault()</span>
+                        }
+                    </h3>
+                    <div class="opponent-card">
+                        @if (animals.Length == 0)
+                        {
+                            <p>Пока нет животных</p>
+                        }
+                        else
+                        {
+                            @if (offset > 0)
+                            {
+                                <button class="scroll-arrow" aria-label="Предыдущие животные"
+                                        @onclick="() => offsets[opponent.PlayerId] = offset - 1">
+                                    <img src="images/board/fd21c.svg" alt="" /><small>+@offset</small>
+                                </button>
+                            }
+                            @foreach (var animal in animals.Skip(offset).Take(3))
+                            {
+                                <AnimalRing Animal="animal" Compact="true" @key="animal.AnimalId" />
+                            }
+                            @if (animals.Length > offset + 3)
+                            {
+                                <button class="scroll-arrow" aria-label="Следующие животные"
+                                        @onclick="() => offsets[opponent.PlayerId] = offset + 1">
+                                    <img src="images/board/991ad.svg" alt="" /><small>+@(animals.Length - offset - 3)</small>
+                                </button>
+                            }
+                        }
+                    </div>
+                </article>
+            }
+        </div>
+    </section>
+
+    <section class="own-field" aria-labelledby="own-heading">
+        <h2 id="own-heading">Ваши животные <span>@OwnAnimals.Length.ToString("00")</span></h2>
+        <div class="own-animals">
+            @foreach (var animal in OwnAnimals)
+            {
+                <AnimalRing Animal="animal" CanPlace="CanPlace" Preview="@(Pending?.AnimalId == animal.AnimalId ? PendingName : null)"
+                            OnPlace="slot => Place(animal.AnimalId, slot)" @key="animal.AnimalId" />
+            }
+            <button class="new-animal" aria-disabled="@(!CanPlace || StarterName is not null ? "true" : "false")" @onclick="() => Place(null, 0)"
+                    @ondragover:preventDefault @ondrop="() => Place(null, 0)">
+                <BoardTile Name="@((StarterName ?? (Pending is { AnimalId: null } ? PendingName : null)) ?? "Новое животное")" />
+                <strong>Новое животное</strong>
+                <small>@(StarterName is not null || Pending is { AnimalId: null } ? "Ожидает подтверждения" : "Перетащите модификацию")</small>
+            </button>
+        </div>
+    </section>
+
+    <section class="turn-tray" aria-labelledby="tray-heading">
+        <div>
+            <h2 id="tray-heading">Доступные модификации <span>@Snapshot.Hand.Count.ToString("00")</span></h2>
+            <div class="tray-items">
+                @foreach (var modification in Snapshot.Hand)
+                {
+                    var selected = selectedModificationId == modification.ModificationId;
+                    <button type="button" disabled="@(!CanPlay || Pending is not null)"
+                            draggable="@(CanPlay && Pending is null ? "true" : "false")"
+                            aria-pressed="@(selected ? "true" : "false")" @key="modification.ModificationId"
+                            @onclick="() => Select(modification.ModificationId)"
+                            @ondragstart="() => Select(modification.ModificationId)">
+                        <BoardTile Name="@modification.Name" />
+                        <small>@modification.Name</small>
+                    </button>
+                }
+            </div>
+        </div>
+        <div class="turn-actions">
+            @if (ShowTimer)
+            {
+                <div class="clock"><img src="images/board/0e01b.svg" alt="" /> До конца хода <strong>@TimeLeft</strong></div>
+                <progress max="84" value="@SecondsLeft" aria-label="Осталось времени"></progress>
+            }
+            <button class="confirm" disabled="@(!CanConfirm)" @onclick="Confirm">
+                Подтвердить ход <img src="images/board/5e106.svg" alt="" />
+            </button>
+        </div>
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public BoardSnapshot Snapshot { get; set; } = default!;
+    [Parameter, EditorRequired] public Guid PlayerId { get; set; }
+    [Parameter] public PlaceSelection? Pending { get; set; }
+    [Parameter] public int Turn { get; set; }
+    [Parameter] public int SecondsLeft { get; set; }
+    [Parameter] public bool ShowTimer { get; set; } = true;
+    [Parameter] public bool CanPlay { get; set; } = true;
+    [Parameter] public bool AllowEmptyConfirm { get; set; }
+    [Parameter] public string? StarterName { get; set; }
+    [Parameter] public EventCallback<PlaceSelection> OnPlace { get; set; }
+    [Parameter] public EventCallback OnConfirm { get; set; }
+
+    private readonly Dictionary<Guid, int> offsets = new();
+    private Guid? selectedModificationId;
+    private BoardAnimal[] OwnAnimals => Snapshot.Animals.Where(a => a.PlayerId == PlayerId).ToArray();
+    private string TimeLeft => TimeSpan.FromSeconds(SecondsLeft).ToString(@"mm\:ss");
+    private string? PendingName => Snapshot.Hand.FirstOrDefault(item => item.ModificationId == Pending?.ModificationId)?.Name;
+    private bool CanConfirm => CanPlay && (AllowEmptyConfirm || Pending is not null);
+    private bool CanPlace => CanPlay && Pending is null && Snapshot.Hand.Any(item => item.ModificationId == selectedModificationId);
+
+    private static string? DemoAvatar(string name) => name switch
+    {
+        "Мира" => "998a7",
+        "Ян" => "b251b",
+        "Лея" => "3f9a8",
+        _ => null
+    };
+
+    private void Select(Guid id) => selectedModificationId = id;
+
+    private Task Place(Guid? animalId, int slotIndex) =>
+        CanPlace && (animalId is not null || StarterName is null) && selectedModificationId is Guid id
+            ? OnPlace.InvokeAsync(new PlaceSelection(id, animalId, slotIndex))
+            : Task.CompletedTask;
+
+    private async Task Confirm()
+    {
+        if (!CanConfirm)
+            return;
+
+        await OnConfirm.InvokeAsync();
+        selectedModificationId = null;
+    }
+}

@@ -1,0 +1,78 @@
+@page "/game-board-demo"
+@using Evolution.Components
+@layout BoardLayout
+@implements IDisposable
+
+<PageTitle>Демо игрового поля · Эволюция</PageTitle>
+
+<GameBoard Snapshot="snapshot" PlayerId="CurrentPlayerId" Pending="pending"
+           Turn="turn" SecondsLeft="secondsLeft" OnPlace="QueuePlacement" OnConfirm="ConfirmTurn" />
+
+@code {
+    private static readonly Guid CurrentPlayerId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+    private static readonly Guid MiraId = Guid.Parse("00000000-0000-0000-0000-000000000002");
+    private static readonly Guid JanId = Guid.Parse("00000000-0000-0000-0000-000000000003");
+    private static readonly Guid LeiaId = Guid.Parse("00000000-0000-0000-0000-000000000004");
+
+    private BoardSnapshot snapshot = new(
+        [new(CurrentPlayerId, "Анна"), new(MiraId, "Мира"), new(JanId, "Ян"), new(LeiaId, "Лея")],
+        [
+            new(DemoId(1), CurrentPlayerId, ["Панцирь"]),
+            new(DemoId(2), MiraId, ["Панцирь", "Мимикрия"]), new(DemoId(4), MiraId, ["Крылья", "Зоркость", "Хвост"]),
+            new(DemoId(5), MiraId, ["Хвост", "Зоркость"]), new(DemoId(8), MiraId, ["Лапы"]), new(DemoId(10), MiraId, ["Клыки"]),
+            new(DemoId(3), JanId, ["Клыки", "Лапы", "Хвост"]), new(DemoId(6), JanId, ["Зоркость", "Лапы"])
+        ],
+        [new(DemoId(1), "Зоркость"), new(DemoId(2), "Крылья"), new(DemoId(3), "Клыки"), new(DemoId(4), "Лапы"), new(DemoId(5), "Мимикрия"), new(DemoId(6), "Хвост")]);
+
+    private static Guid DemoId(int id) => new(id, 0, 0, new byte[8]);
+
+    private PlaceSelection? pending;
+    private int nextAnimalId = 11;
+    private const int TurnDuration = 84;
+    private int turn = 2;
+    private int secondsLeft = TurnDuration;
+    private readonly PeriodicTimer timer = new(TimeSpan.FromSeconds(1));
+
+    protected override void OnInitialized() => _ = TickAsync();
+
+    private async Task TickAsync()
+    {
+        while (await timer.WaitForNextTickAsync())
+        {
+            await InvokeAsync(() =>
+            {
+                if (secondsLeft == 0)
+                    return;
+
+                secondsLeft--;
+                StateHasChanged();
+            });
+        }
+    }
+
+    public void Dispose() => timer.Dispose();
+
+    private void QueuePlacement(PlaceSelection selection) => pending = selection;
+
+    private void ConfirmTurn()
+    {
+        if (pending is not { } selection)
+            return;
+
+        var modification = snapshot.Hand.Single(item => item.ModificationId == selection.ModificationId);
+        IReadOnlyList<BoardAnimal> animals = selection.AnimalId is Guid animalId
+            ? snapshot.Animals.Select(animal => animal.AnimalId == animalId && animal.PlayerId == CurrentPlayerId
+                ? animal with { Modifications = [..animal.Modifications, modification.Name] }
+                : animal).ToArray()
+            : [..snapshot.Animals, new(DemoId(nextAnimalId++), CurrentPlayerId, [modification.Name])];
+
+        snapshot = snapshot with
+        {
+            Animals = animals,
+            Hand = snapshot.Hand.Where(item => item.ModificationId != modification.ModificationId).ToArray()
+        };
+        pending = null;
+        turn++;
+        secondsLeft = TurnDuration;
+    }
+}

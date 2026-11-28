@@ -1,0 +1,3 @@
+.tile { display: inline-grid; position: relative; place-items: center; vertical-align: middle; }
+.tile img { display: block; }
+.tile-icon { position: absolute; }
