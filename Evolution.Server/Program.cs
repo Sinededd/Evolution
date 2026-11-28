@@ -22,7 +22,9 @@ if (app.Environment.IsDevelopment())
     app.UseCors(developmentClient);
 }
 
-app.MapGet("/", () => "Hello World!");
+app.MapStaticAssets();
 app.MapHub<GameHub>(GameHubRoutes.Game);
+
+app.MapFallbackToFile("index.html");
 
 app.Run();

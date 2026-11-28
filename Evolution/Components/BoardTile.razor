@@ -4,6 +4,10 @@
     {
         <img class="tile-icon" src="@($"images/board/{icon}.svg")" alt="" draggable="false" />
     }
+    else if (!string.IsNullOrEmpty(Name))
+    {
+        <span class="tile-icon" aria-hidden="true">@Name[0]</span>
+    }
 </span>
 
 @code {

@@ -5,3 +5,5 @@
 .ring-slot button { padding: 0; border: 0; background: transparent; border-radius: .5rem; }
 .ring-slot button[aria-disabled="false"]:hover { filter: brightness(.91); }
 .compact { width: 94px; height: 104px; }
+.expanded .ring-slot { transform: translate(-50%, -50%) scale(.63); }
+.expanded .ring-core, .expanded .ring-guide, .expanded .silhouette { scale: .72; transform-origin: 0 0; }

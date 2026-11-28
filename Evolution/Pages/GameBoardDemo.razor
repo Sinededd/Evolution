@@ -17,12 +17,14 @@
     private BoardSnapshot snapshot = new(
         [new(CurrentPlayerId, "Анна"), new(MiraId, "Мира"), new(JanId, "Ян"), new(LeiaId, "Лея")],
         [
-            new(1, CurrentPlayerId, ["Панцирь"]),
-            new(2, MiraId, ["Панцирь", "Мимикрия"]), new(4, MiraId, ["Крылья", "Зоркость", "Хвост"]),
-            new(5, MiraId, ["Хвост", "Зоркость"]), new(8, MiraId, ["Лапы"]), new(10, MiraId, ["Клыки"]),
-            new(3, JanId, ["Клыки", "Лапы", "Хвост"]), new(6, JanId, ["Зоркость", "Лапы"])
+            new(DemoId(1), CurrentPlayerId, ["Панцирь"]),
+            new(DemoId(2), MiraId, ["Панцирь", "Мимикрия"]), new(DemoId(4), MiraId, ["Крылья", "Зоркость", "Хвост"]),
+            new(DemoId(5), MiraId, ["Хвост", "Зоркость"]), new(DemoId(8), MiraId, ["Лапы"]), new(DemoId(10), MiraId, ["Клыки"]),
+            new(DemoId(3), JanId, ["Клыки", "Лапы", "Хвост"]), new(DemoId(6), JanId, ["Зоркость", "Лапы"])
         ],
-        [new(1, "Зоркость"), new(2, "Крылья"), new(3, "Клыки"), new(4, "Лапы"), new(5, "Мимикрия"), new(6, "Хвост")]);
+        [new(DemoId(1), "Зоркость"), new(DemoId(2), "Крылья"), new(DemoId(3), "Клыки"), new(DemoId(4), "Лапы"), new(DemoId(5), "Мимикрия"), new(DemoId(6), "Хвост")]);
+
+    private static Guid DemoId(int id) => new(id, 0, 0, new byte[8]);
 
     private PlaceSelection? pending;
     private int nextAnimalId = 11;
@@ -58,11 +60,11 @@
             return;
 
         var modification = snapshot.Hand.Single(item => item.ModificationId == selection.ModificationId);
-        IReadOnlyList<BoardAnimal> animals = selection.AnimalId is int animalId
+        IReadOnlyList<BoardAnimal> animals = selection.AnimalId is Guid animalId
             ? snapshot.Animals.Select(animal => animal.AnimalId == animalId && animal.PlayerId == CurrentPlayerId
                 ? animal with { Modifications = [..animal.Modifications, modification.Name] }
                 : animal).ToArray()
-            : [..snapshot.Animals, new(nextAnimalId++, CurrentPlayerId, [modification.Name])];
+            : [..snapshot.Animals, new(DemoId(nextAnimalId++), CurrentPlayerId, [modification.Name])];
 
         snapshot = snapshot with
         {

@@ -1,21 +1,23 @@
-<div class="animal-ring @(Compact ? "compact" : "")">
+<div class="animal-ring @(Compact ? "compact" : Animal.SlotCount > 12 ? "expanded" : "")">
     <img class="ring-core" src="@($"images/board/{(Compact ? "40972" : "67dc5")}.svg")" alt="" />
     @if (!Compact)
     {
         <img class="ring-guide" src="images/board/f56a0.svg" alt="" />
     }
     <img class="silhouette" src="@($"images/board/{(Compact ? CompactSilhouette : "73b49")}.svg")" alt="Животное" />
-    @for (var index = 0; index < Slots.Length; index++)
+    @for (var index = 0; index < (Compact ? Slots.Length : Animal.SlotCount); index++)
     {
         var name = Animal.Modifications.ElementAtOrDefault(index);
-        var preview = index == Animal.Modifications.Count ? Preview : null;
-        var (x, y) = Slots[index];
+        var slot = index;
+        var nextSlot = Enumerable.Range(0, Animal.SlotCount).FirstOrDefault(i => Animal.Modifications.ElementAtOrDefault(i) is null, -1);
+        var preview = index == nextSlot ? Preview : null;
+        var (x, y) = SlotPosition(index);
         <div class="ring-slot" style="@($"--x:{x}%;--y:{y}%")">
-            @if (index == Animal.Modifications.Count && !Compact)
+            @if (index == nextSlot && !Compact)
             {
                 <button type="button" aria-label="Добавить модификацию"
-                        aria-disabled="@(!CanPlace ? "true" : "false")" @onclick="Place"
-                        @ondragover:preventDefault @ondrop="Place">
+                        aria-disabled="@(!CanPlace ? "true" : "false")" @onclick="() => Place(slot)"
+                        @ondragover:preventDefault @ondrop="() => Place(slot)">
                     <BoardTile Name="@preview" Compact="Compact" />
                 </button>
             }
@@ -32,16 +34,30 @@
     [Parameter] public bool Compact { get; set; }
     [Parameter] public bool CanPlace { get; set; }
     [Parameter] public string? Preview { get; set; }
-    [Parameter] public EventCallback OnPlace { get; set; }
+    [Parameter] public EventCallback<int> OnPlace { get; set; }
 
     private static readonly (int X, int Y)[] Slots =
         [(50, 10), (68, 20), (87, 30), (87, 50), (87, 70), (68, 80),
          (50, 90), (32, 80), (13, 70), (13, 50), (13, 30), (32, 20)];
 
-    private string CompactSilhouette => (Animal.AnimalId % 5) switch
+    private string CompactSilhouette => ((uint)Animal.AnimalId.GetHashCode() % 5) switch
     {
         0 => "55654", 1 => "53184", 2 => "2dbe7", 3 => "9d346", _ => "1039e"
     };
 
-    private Task Place() => OnPlace.InvokeAsync();
+    private (int X, int Y) SlotPosition(int index)
+    {
+        if (index < Slots.Length)
+        {
+            var (x, y) = Slots[index];
+            return !Compact && Animal.SlotCount > Slots.Length
+                ? (50 + (x - 50) * 2 / 3, 50 + (y - 50) * 2 / 3)
+                : (x, y);
+        }
+
+        var angle = (index - Slots.Length) * Math.Tau / 18;
+        return (50 + (int)(43 * Math.Sin(angle)), 50 - (int)(44 * Math.Cos(angle)));
+    }
+
+    private Task Place(int index) => OnPlace.InvokeAsync(index);
 }
