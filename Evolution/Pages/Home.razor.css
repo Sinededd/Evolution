@@ -1,0 +1,8 @@
+.entry {
+    max-width: 30rem;
+    margin: clamp(1rem, 6vh, 4rem) auto;
+}
+
+.entry h1 {
+    margin-bottom: 1.5rem;
+}

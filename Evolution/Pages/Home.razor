@@ -1,7 +1,130 @@
-﻿@page "/"
+@page "/"
+@using Evolution.Services
+@using Evolution.Shared
+@implements IDisposable
+@inject GameClient Client
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Вход · Эволюция</PageTitle>
 
-<h1>Hello, world!</h1>
+<section class="entry">
+    <h1>Эволюция</h1>
 
-Welcome to your new app.
+    @if (lobby is null)
+    {
+        <form @onsubmit="JoinRoom" @onsubmit:preventDefault>
+            <fieldset disabled="@busy">
+                <label class="form-label" for="player-name">Имя игрока</label>
+                <input class="form-control" id="player-name" autocomplete="nickname"
+                       maxlength="40" required @bind="name" @bind:event="oninput" />
+
+                <button class="btn btn-primary mt-3" type="button" @onclick="CreateRoom">
+                    Создать комнату
+                </button>
+
+                <label class="form-label mt-4" for="room-code">Код комнаты</label>
+                <div class="input-group">
+                    <input class="form-control" id="room-code" autocomplete="off" spellcheck="false"
+                           minlength="6" maxlength="6" required @bind="code" @bind:event="oninput" />
+                    <button class="btn btn-outline-primary" type="submit">Подключиться</button>
+                </div>
+            </fieldset>
+        </form>
+    }
+    else
+    {
+        <h2 class="h5">Комната <strong>@lobby.RoomCode</strong></h2>
+        <p>Передайте код другим игрокам.</p>
+
+        <div aria-live="polite">
+            <h3 class="h6">Игроки (@lobby.Players.Count)</h3>
+            <ul class="list-group">
+                @foreach (var player in lobby.Players)
+                {
+                    <li class="list-group-item" @key="player.PlayerId">@player.Name</li>
+                }
+            </ul>
+        </div>
+    }
+
+    @if (message is not null)
+    {
+        <p class="text-danger mt-3" role="alert">@message</p>
+    }
+</section>
+
+@code {
+    private string name = "";
+    private string code = "";
+    private string? message;
+    private bool busy;
+    private bool disposed;
+    private LobbySnapshot? lobby;
+
+    protected override void OnInitialized()
+    {
+        Client.LobbyUpdated += OnLobbyUpdated;
+        lobby = Client.Lobby;
+    }
+
+    private Task CreateRoom() => Submit(playerName => Client.CreateRoom(new(playerName)));
+
+    private Task JoinRoom() => Submit(playerName => Client.JoinRoom(new(code.Trim(), playerName)));
+
+    private async Task Submit(Func<string, Task<LobbyResult>> enterRoom)
+    {
+        if (busy)
+            return;
+
+        var playerName = name.Trim();
+        if (playerName.Length == 0)
+        {
+            message = "Введите имя игрока.";
+            return;
+        }
+
+        message = null;
+        busy = true;
+        try
+        {
+            var result = await enterRoom(playerName);
+            if (lobby is null)
+            {
+                message = result.Error switch
+                {
+                    LobbyError.InvalidPlayerName => "Проверьте имя игрока.",
+                    LobbyError.RoomNotFound => "Комната с таким кодом не найдена.",
+                    LobbyError.RoomFull => "В комнате нет свободных мест.",
+                    LobbyError.AlreadyInRoom => "Вы уже находитесь в комнате.",
+                    _ => "Не удалось войти в комнату."
+                };
+            }
+        }
+        catch (Exception)
+        {
+            message = "Не удалось выполнить запрос к серверу. Попробуйте ещё раз.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void OnLobbyUpdated() => _ = InvokeAsync(() =>
+    {
+        if (disposed)
+            return;
+
+        var updatedLobby = Client.Lobby;
+        if (lobby is not null && updatedLobby is null)
+            message = "Соединение с сервером потеряно. Войдите в комнату снова.";
+
+        lobby = updatedLobby;
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        disposed = true;
+        Client.LobbyUpdated -= OnLobbyUpdated;
+    }
+}
