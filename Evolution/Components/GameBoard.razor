@@ -1,0 +1,96 @@
+<div class="d-grid gap-4">
+    <section>
+        <h2 class="h4">Соперники</h2>
+        @foreach (var opponent in Snapshot.Players.Where(player => player.PlayerId != PlayerId))
+        {
+            var animals = Snapshot.Animals.Where(animal => animal.PlayerId == opponent.PlayerId).ToArray();
+            <article class="border rounded p-3 mb-2" @key="opponent.PlayerId">
+                <h3 class="h5">@opponent.Name</h3>
+                @if (animals.Length == 0)
+                {
+                    <p class="mb-0">Пока нет животных.</p>
+                }
+                else
+                {
+                    <ul class="mb-0">
+                        @foreach (var animal in animals)
+                        {
+                            <li @key="animal.AnimalId">Животное · @string.Join(", ", animal.Modifications)</li>
+                        }
+                    </ul>
+                }
+            </article>
+        }
+    </section>
+
+    <section>
+        <h2 class="h4">Мои животные</h2>
+        @foreach (var animal in Snapshot.Animals.Where(animal => animal.PlayerId == PlayerId))
+        {
+            <article class="border rounded p-3 mb-2" @key="animal.AnimalId">
+                <h3 class="h5">Животное</h3>
+                <p>@string.Join(", ", animal.Modifications)</p>
+                <button class="btn btn-outline-primary" disabled="@(!CanPlace)"
+                        @onclick="() => Place(animal.AnimalId)">
+                    Добавить модификацию
+                </button>
+            </article>
+        }
+        <button class="btn btn-outline-primary" disabled="@(!CanPlace)" @onclick="() => Place(null)">
+            Создать животное
+        </button>
+    </section>
+
+    <section>
+        <h2 class="h4">Модификации</h2>
+        <div class="d-flex gap-2 flex-wrap">
+            @foreach (var modification in Snapshot.Hand)
+            {
+                var selected = selectedModificationId == modification.ModificationId;
+                <button class="btn btn-outline-secondary" aria-pressed="@(selected ? "true" : "false")"
+                        @key="modification.ModificationId"
+                        disabled="@(Pending is not null)"
+                        @onclick="() => selectedModificationId = modification.ModificationId">
+                    @modification.Name
+                </button>
+            }
+        </div>
+
+        @if (Pending is { } pending)
+        {
+            var modification = Snapshot.Hand.FirstOrDefault(item => item.ModificationId == pending.ModificationId);
+            <p class="mt-3" role="status">Ожидает подтверждения@(modification is null ? "." : $": {modification.Name}")</p>
+        }
+
+        <button class="btn btn-primary mt-3" disabled="@(Pending is null)" @onclick="Confirm">
+            Подтвердить ход
+        </button>
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public BoardSnapshot Snapshot { get; set; } = default!;
+    [Parameter, EditorRequired] public Guid PlayerId { get; set; }
+    [Parameter] public PlaceSelection? Pending { get; set; }
+    [Parameter] public EventCallback<PlaceSelection> OnPlace { get; set; }
+    [Parameter] public EventCallback OnConfirm { get; set; }
+
+    private int? selectedModificationId;
+
+    private bool CanPlace => Pending is null &&
+        Snapshot.Hand.Any(item => item.ModificationId == selectedModificationId);
+
+    private Task Place(int? animalId) =>
+        CanPlace && selectedModificationId is int modificationId
+            ? OnPlace.InvokeAsync(new PlaceSelection(modificationId, animalId))
+            : Task.CompletedTask;
+
+    private async Task Confirm()
+    {
+        if (Pending is null)
+            return;
+
+        await OnConfirm.InvokeAsync();
+        selectedModificationId = null;
+    }
+}

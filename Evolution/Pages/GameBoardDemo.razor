@@ -1,0 +1,45 @@
+@page "/game-board-demo"
+@using Evolution.Components
+
+<PageTitle>Демо игрового поля · Эволюция</PageTitle>
+
+<h1>Демо игрового поля</h1>
+<p>Выберите модификацию, затем создайте животное или добавьте свойство к существующему. Подтвердите ход, чтобы увидеть результат.</p>
+
+<GameBoard Snapshot="snapshot" PlayerId="CurrentPlayerId" Pending="pending"
+           OnPlace="QueuePlacement" OnConfirm="ConfirmTurn" />
+
+@code {
+    private static readonly Guid CurrentPlayerId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+    private static readonly Guid OpponentId = Guid.Parse("00000000-0000-0000-0000-000000000002");
+
+    private BoardSnapshot snapshot = new(
+        [new(CurrentPlayerId, "Анна"), new(OpponentId, "Ян")],
+        [new(1, CurrentPlayerId, ["Панцирь"]), new(2, OpponentId, ["Крылья"])],
+        [new(1, "Зоркость"), new(2, "Лапы"), new(3, "Хищник")]);
+
+    private PlaceSelection? pending;
+    private int nextAnimalId = 3;
+
+    private void QueuePlacement(PlaceSelection selection) => pending = selection;
+
+    private void ConfirmTurn()
+    {
+        if (pending is not { } selection)
+            return;
+
+        var modification = snapshot.Hand.Single(item => item.ModificationId == selection.ModificationId);
+        IReadOnlyList<BoardAnimal> animals = selection.AnimalId is int animalId
+            ? snapshot.Animals.Select(animal => animal.AnimalId == animalId && animal.PlayerId == CurrentPlayerId
+                ? animal with { Modifications = [..animal.Modifications, modification.Name] }
+                : animal).ToArray()
+            : [..snapshot.Animals, new(nextAnimalId++, CurrentPlayerId, [modification.Name])];
+
+        snapshot = snapshot with
+        {
+            Animals = animals,
+            Hand = snapshot.Hand.Where(item => item.ModificationId != modification.ModificationId).ToArray()
+        };
+        pending = null;
+    }
+}
