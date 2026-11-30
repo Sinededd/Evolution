@@ -1,0 +1,5 @@
+.match-unavailable { min-height: 100dvh; padding: 26px clamp(12px, 2.22vw, 28px); background: #f4f2e9; color: #24392d; }
+.match-unavailable h1 { margin: 0 0 9px; font: 26px "PT Serif", Georgia, serif; }
+.match-unavailable p { width: fit-content; max-width: 100%; padding: 10px 12px; border: 1px solid #d6dbcc; border-radius: 9px; background: #fbfaf4; }
+.match-unavailable p strong { margin-left: 8px; font-family: ui-monospace, monospace; }
+.match-unavailable a { color: #344f3d; }

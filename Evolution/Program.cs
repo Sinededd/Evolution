@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
+using Microsoft.JSInterop;
 using Evolution;
 using Evolution.Services;
 using Evolution.Shared;
@@ -12,6 +13,6 @@ builder.Services.AddScoped(sp => new HttpClient { BaseAddress = new Uri(builder.
 
 var serverAddress = builder.Configuration["GameServerUrl"] ?? builder.HostEnvironment.BaseAddress;
 var hubAddress = new Uri(new Uri(serverAddress), GameHubRoutes.Game);
-builder.Services.AddScoped(_ => new GameClient(hubAddress));
+builder.Services.AddScoped(sp => new GameClient(hubAddress, sp.GetRequiredService<IJSRuntime>()));
 
 await builder.Build().RunAsync();

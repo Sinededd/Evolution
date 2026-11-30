@@ -1,78 +1,113 @@
 @page "/game-board-demo"
 @using Evolution.Components
+@using Evolution.Shared
 @layout BoardLayout
-@implements IDisposable
 
 <PageTitle>Демо игрового поля · Эволюция</PageTitle>
 
-<GameBoard Snapshot="snapshot" PlayerId="CurrentPlayerId" Pending="pending"
-           Turn="turn" SecondsLeft="secondsLeft" OnPlace="QueuePlacement" OnConfirm="ConfirmTurn" />
+<GameBoard Match="match" Tray="tray" PlayerId="PlayerId" SecondsLeft="43"
+           OnPlace="Place" OnAttack="Attack" OnHibernate="Hibernate" OnConfirmPlacement="Confirm" />
 
 @code {
-    private static readonly Guid CurrentPlayerId = Guid.Parse("00000000-0000-0000-0000-000000000001");
-    private static readonly Guid MiraId = Guid.Parse("00000000-0000-0000-0000-000000000002");
-    private static readonly Guid JanId = Guid.Parse("00000000-0000-0000-0000-000000000003");
-    private static readonly Guid LeiaId = Guid.Parse("00000000-0000-0000-0000-000000000004");
+    private static readonly Guid PlayerId = DemoId(100);
+    private static readonly Guid MiraId = DemoId(101);
+    private static readonly Guid JanId = DemoId(102);
+    private static readonly Guid LeiaId = DemoId(103);
 
-    private BoardSnapshot snapshot = new(
-        [new(CurrentPlayerId, "Анна"), new(MiraId, "Мира"), new(JanId, "Ян"), new(LeiaId, "Лея")],
+    private MatchSnapshot match = new("DEMO", 1, 6, 12, 6, null,
         [
-            new(DemoId(1), CurrentPlayerId, ["Панцирь"]),
-            new(DemoId(2), MiraId, ["Панцирь", "Мимикрия"]), new(DemoId(4), MiraId, ["Крылья", "Зоркость", "Хвост"]),
-            new(DemoId(5), MiraId, ["Хвост", "Зоркость"]), new(DemoId(8), MiraId, ["Лапы"]), new(DemoId(10), MiraId, ["Клыки"]),
-            new(DemoId(3), JanId, ["Клыки", "Лапы", "Хвост"]), new(DemoId(6), JanId, ["Зоркость", "Лапы"])
-        ],
-        [new(DemoId(1), "Зоркость"), new(DemoId(2), "Крылья"), new(DemoId(3), "Клыки"), new(DemoId(4), "Лапы"), new(DemoId(5), "Мимикрия"), new(DemoId(6), "Хвост")]);
+            new(PlayerId, "Анна", true, null,
+                [Animal(1, ModificationType.Shell, ModificationType.Hibernation, ModificationType.KeenSight),
+                 Animal(2, ModificationType.Wings, ModificationType.Predator, ModificationType.Antidote)]),
+            new(MiraId, "Мира", true, null,
+                [Animal(3, ModificationType.Shell), Animal(4, ModificationType.Wings), Animal(5, ModificationType.Tail),
+                 Animal(6, ModificationType.Legs), Animal(7, ModificationType.Mimicry)]),
+            new(JanId, "Ян", true, null, [Animal(8, ModificationType.Tail), Animal(9, ModificationType.KeenSight)]),
+            new(LeiaId, "Лея", true, null, [])
+        ], null, null)
+    {
+        Phase = MatchPhase.Placement,
+        Scores = [new(PlayerId, 12), new(MiraId, 9), new(JanId, 8), new(LeiaId, 5)]
+    };
+
+    private TraySnapshot tray = new("DEMO", 1,
+        [new(DemoId(21), ModificationType.KeenSight), new(DemoId(22), ModificationType.Fangs),
+         new(DemoId(23), ModificationType.Legs), new(DemoId(24), ModificationType.Mimicry),
+         new(DemoId(25), ModificationType.Tail), new(DemoId(26), ModificationType.Poisonous),
+         new(DemoId(27), ModificationType.Scavenger)])
+    {
+        PlayerId = PlayerId
+    };
+
+    private int nextAnimalId = 30;
+
+    private void Place(PlaceSelection action)
+    {
+        if (tray.Tiles.FirstOrDefault(tile => tile.TileId == action.CardId) is not { } tile)
+            return;
+
+        var player = match.Players[0];
+        if (action.AnimalId is null)
+        {
+            Replace(player with { Animals = [..player.Animals, Animal(nextAnimalId++)] });
+        }
+        else
+        {
+            if (player.Animals.FirstOrDefault(animal => animal.AnimalId == action.AnimalId) is not { } animal ||
+                animal.Modifications.Any(item => item.Type == tile.Type || item.SlotIndex == action.SlotIndex))
+                return;
+
+            ReplaceAnimal(player, animal with { Modifications = [..animal.Modifications, new(action.SlotIndex, tile.Type)] });
+        }
+
+        tray = tray with { Tiles = tray.Tiles.Where(item => item.TileId != action.CardId).ToArray() };
+    }
+
+    private void Attack(AttackSelection action)
+    {
+        var attacker = match.Players[0].Animals.Single(animal => animal.AnimalId == action.AttackerId);
+        var opponent = match.Players.First(player => player.Animals.Any(animal => animal.AnimalId == action.TargetId));
+        var target = opponent.Animals.Single(animal => animal.AnimalId == action.TargetId);
+        var tail = target.Modifications.Any(item => item.Type == ModificationType.Tail);
+        ReplaceAnimal(match.Players[0], attacker with { AttackSpent = true });
+        if (tail)
+            ReplaceAnimal(opponent, target with { Modifications = target.Modifications.Where(item => item.Type != ModificationType.Tail).ToArray() });
+        else
+            Replace(opponent with { Animals = opponent.Animals.Where(animal => animal.AnimalId != action.TargetId).ToArray() });
+
+        var revision = match.Revision + 1;
+        match = match with
+        {
+            Revision = revision,
+            LastAttack = new(action.Round, revision, PlayerId, action.AttackerId, opponent.PlayerId, target,
+                tail ? AttackOutcome.TailDiscarded : AttackOutcome.TargetKilled, AttackBlockReason.None, false, false, tail ? 0 : 1)
+        };
+    }
+
+    private void Hibernate((int Round, Guid AnimalId) action)
+    {
+        var player = match.Players[0];
+        var animal = player.Animals.Single(item => item.AnimalId == action.AnimalId);
+        ReplaceAnimal(player, animal with { Sleeping = true, HibernationReadyRound = action.Round + 3 });
+    }
+
+    private void Confirm(int _) => Replace(match.Players[0] with { PlacementConfirmed = true });
+
+    private void ReplaceAnimal(PlayerBoard player, AnimalSnapshot replacement) => Replace(player with
+    {
+        Animals = player.Animals.Select(animal => animal.AnimalId == replacement.AnimalId ? replacement : animal).ToArray()
+    });
+
+    private void Replace(PlayerBoard replacement) =>
+        match = match with { Players = match.Players.Select(player => player.PlayerId == replacement.PlayerId ? replacement : player).ToArray() };
 
     private static Guid DemoId(int id) => new(id, 0, 0, new byte[8]);
 
-    private PlaceSelection? pending;
-    private int nextAnimalId = 11;
-    private const int TurnDuration = 84;
-    private int turn = 2;
-    private int secondsLeft = TurnDuration;
-    private readonly PeriodicTimer timer = new(TimeSpan.FromSeconds(1));
-
-    protected override void OnInitialized() => _ = TickAsync();
-
-    private async Task TickAsync()
-    {
-        while (await timer.WaitForNextTickAsync())
+    private static AnimalSnapshot Animal(int id, params ModificationType[] properties) =>
+        new(DemoId(id), 12, properties.Select((property, index) => new PlacedModification(index, property)).ToArray())
         {
-            await InvokeAsync(() =>
-            {
-                if (secondsLeft == 0)
-                    return;
-
-                secondsLeft--;
-                StateHasChanged();
-            });
-        }
-    }
-
-    public void Dispose() => timer.Dispose();
-
-    private void QueuePlacement(PlaceSelection selection) => pending = selection;
-
-    private void ConfirmTurn()
-    {
-        if (pending is not { } selection)
-            return;
-
-        var modification = snapshot.Hand.Single(item => item.ModificationId == selection.ModificationId);
-        IReadOnlyList<BoardAnimal> animals = selection.AnimalId is Guid animalId
-            ? snapshot.Animals.Select(animal => animal.AnimalId == animalId && animal.PlayerId == CurrentPlayerId
-                ? animal with { Modifications = [..animal.Modifications, modification.Name] }
-                : animal).ToArray()
-            : [..snapshot.Animals, new(DemoId(nextAnimalId++), CurrentPlayerId, [modification.Name])];
-
-        snapshot = snapshot with
-        {
-            Animals = animals,
-            Hand = snapshot.Hand.Where(item => item.ModificationId != modification.ModificationId).ToArray()
+            FoodRequired = properties.Contains(ModificationType.Predator) ? 2 : 1,
+            HibernationReadyRound = properties.Contains(ModificationType.Hibernation) ? 6 : null,
+            AntidoteReadyRound = properties.Contains(ModificationType.Antidote) ? 8 : null
         };
-        pending = null;
-        turn++;
-        secondsLeft = TurnDuration;
-    }
 }

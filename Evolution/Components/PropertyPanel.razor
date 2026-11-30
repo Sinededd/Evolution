@@ -1,0 +1,51 @@
+@using Evolution.Shared
+
+<aside class="property-panel" aria-label="Описание свойства">
+    <div class="panel-heading">
+        <strong>Свойство</strong>
+        <button type="button" class="close-panel" aria-label="Закрыть описание" @onclick="OnClose">×</button>
+    </div>
+    <div class="property-body">
+        <span class="property-icon"><BoardTile Type="Property.Type" /></span>
+        <div>
+            <h2>@Property.Name</h2>
+            <p>@Property.Description</p>
+            @if (Availability is not null)
+            {
+                <small>@Availability</small>
+            }
+        </div>
+    </div>
+    <div class="panel-actions">
+        @if (CanSleep)
+        {
+            <button type="button" @onclick="OnHibernate">Усыпить</button>
+        }
+        <button type="button" @onclick="OnCatalog">Все свойства</button>
+    </div>
+</aside>
+
+@code {
+    [Parameter, EditorRequired] public ModificationDefinition Property { get; set; } = default!;
+    [Parameter] public AnimalSnapshot? Animal { get; set; }
+    [Parameter] public int Round { get; set; }
+    [Parameter] public bool CanSleep { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnCatalog { get; set; }
+    [Parameter] public EventCallback OnHibernate { get; set; }
+
+    private string? Availability => Property.Type switch
+    {
+        ModificationType.Hibernation when Animal?.Sleeping == true => "Животное спит в этом раунде",
+        ModificationType.Hibernation => ReadyLabel(Animal?.HibernationReadyRound, "Готова · перезарядка 2 раунда"),
+        ModificationType.Antidote => ReadyLabel(Animal?.AntidoteReadyRound, "Готово · срабатывает автоматически"),
+        _ => null
+    };
+
+    private string? ReadyLabel(int? readyRound, string readyLabel) => readyRound switch
+    {
+        null => null,
+        int available when available <= Round => readyLabel,
+        _ => $"Восстановится в раунде {readyRound}"
+    };
+}

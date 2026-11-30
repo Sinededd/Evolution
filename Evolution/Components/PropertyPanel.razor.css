@@ -1,0 +1,18 @@
+.property-panel { min-width: 0; padding: 12px; border: 1px solid #d6dbcc; border-radius: 12px; background: #fbfaf4; }
+.panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; }
+.close-panel { border: 0; background: transparent; color: #24392d; font-size: 22px; line-height: 1; }
+.property-icon { display: block; width: 48px; margin: 8px 0 5px; }
+.property-body h2 { margin: 0; font: 23px "PT Serif", Georgia, serif; }
+.property-body p { margin: 4px 0 8px; color: #546456; font-size: 13px; }
+.property-body small { display: block; color: #546456; font-size: 11px; }
+.panel-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+.panel-actions button { min-height: 32px; border: 1px solid #c8d1c0; border-radius: 7px; background: #fbfaf4; color: #24392d; padding: 4px 7px; font-size: 11px; }
+
+@media (max-width: 750px) {
+    .property-panel { padding: 8px 10px; }
+    .property-icon { width: 34px; margin: 0; --tile-symbol-size: 14px; }
+    .property-body { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 8px; }
+    .property-body h2 { font-size: 19px; }
+    .property-body p { margin: 2px 0 4px; font-size: 11px; }
+    .panel-actions { margin-top: 5px; }
+}
