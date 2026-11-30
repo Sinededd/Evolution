@@ -1,0 +1,9 @@
+.property-catalog { box-sizing: border-box; width: min(92vw, 550px); max-height: 85dvh; border: 1px solid #c8d1c0; border-radius: 13px; padding: 13px 15px; background: #fbfaf4; color: #24392d; }
+.property-catalog::backdrop { background: #20372c88; }
+.catalog-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.catalog-heading h2 { margin: 0; font: 24px "PT Serif", Georgia, serif; }
+.catalog-heading button { border: 0; background: transparent; font-size: 22px; }
+.property-catalog ul { list-style: none; padding: 0; margin: 7px 0 0; }
+.property-catalog li { display: flex; align-items: center; gap: 9px; padding: 6px 0; border-top: 1px solid #d6dbcc; }
+.catalog-icon { display: block; flex: 0 0 34px; --tile-symbol-size: 14px; }
+.property-catalog small { display: block; color: #546456; font-size: 12px; }

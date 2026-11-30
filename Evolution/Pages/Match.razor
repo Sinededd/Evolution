@@ -5,83 +5,152 @@
 @layout BoardLayout
 @implements IDisposable
 @inject GameClient Client
+@inject NavigationManager Navigation
 
 <PageTitle>Игра · Эволюция</PageTitle>
 
-@if (Client.Match is { } match && Client.PlayerId is Guid playerId)
+@if (Client.Match is { } match && Client.Tray is { } tray && Client.PlayerId is Guid playerId)
 {
-    <GameBoard Snapshot="BuildBoard(match)" PlayerId="playerId" Turn="match.TurnNumber"
-               ShowTimer="false" AllowEmptyConfirm="true"
-               PhaseLabel="@(match.Result is not null ? "Матч завершён" : match.CurrentPlayerId == playerId ? "Ваш ход" : "Ход соперника")"
-               Notice="@message"
-               CanPlay="@(!busy && match.CurrentPlayerId == playerId && match.Result is null)"
-               StarterName="@StarterName(match, playerId)"
-               OnPlace="Place" OnConfirm="Confirm" />
-
+    <GameBoard Match="match" Tray="tray" PlayerId="playerId" SecondsLeft="SecondsLeft"
+               Reconnecting="Reconnecting" ReconnectSeconds="ReconnectSeconds"
+               CommandsEnabled="@(!busy && Client.CanSendCommands)"
+               Notice="@notice" OwnAttack="ownAttack"
+               OnPlace="Place" OnAttack="Attack" OnFood="Feed" OnHibernate="Hibernate"
+               OnConfirmPlacement="ConfirmPlacement" OnConfirmFeeding="ConfirmFeeding"
+               OnLeave="Leave" />
 }
 else
 {
-    <main class="p-4">
-        <h1>Игровое поле</h1>
-        <p>Активная партия недоступна.</p>
-        <a href="">Вернуться в лобби</a>
+    <main class="match-unavailable">
+        <h1>Эволюция</h1>
+        @if (Reconnecting)
+        {
+            <p role="status">Восстанавливаем соединение <strong>@Clock(ReconnectSeconds)</strong></p>
+        }
+        else
+        {
+            <p role="status">@(Client.Status == MatchConnectionStatus.ReservationLost ? LostReservationMessage : "Активная партия недоступна.")</p>
+            <a href="">В лобби</a>
+        }
     </main>
 }
 
 @code {
+    private readonly PeriodicTimer timer = new(TimeSpan.FromMilliseconds(250));
+    private bool disposed;
     private bool busy;
-    private string? message;
+    private MatchPhase? previousPhase;
+    private int? previousRound;
+    private string? notice;
+    private AttackResolution? ownAttack;
 
-    protected override void OnInitialized() => Client.MatchChanged += OnMatchChanged;
-
-    private void OnMatchChanged() => _ = InvokeAsync(StateHasChanged);
-
-    public void Dispose() => Client.MatchChanged -= OnMatchChanged;
-
-    private BoardSnapshot BuildBoard(MatchSnapshot match) => new(
-        match.Players.Select(player => new BoardPlayer(player.PlayerId, player.Name)).ToArray(),
-        match.Players.SelectMany(player => player.Animals.Select(animal =>
-        {
-            var slots = new string?[animal.SlotCount];
-            foreach (var modification in animal.Modifications)
-                slots[modification.SlotIndex] = NameOf(modification.Type);
-
-            return new BoardAnimal(animal.AnimalId, player.PlayerId, slots, animal.SlotCount);
-        })).ToArray(),
-        Client.Tray?.Tiles.Select(tile => new BoardModification(tile.TileId, NameOf(tile.Type))).ToArray() ?? []);
-
-    private static string? StarterName(MatchSnapshot match, Guid playerId) =>
-        match.Players.FirstOrDefault(player => player.PlayerId == playerId)?.StarterModification is { } type
-            ? NameOf(type)
-            : null;
-
-    private Task Place(PlaceSelection selection) => Send(turn => Client.PlaceModification(
-        new PlaceModificationRequest(turn, selection.ModificationId, selection.AnimalId, selection.SlotIndex)));
-
-    private Task Confirm() => Send(turn => Client.ConfirmTurn(new ConfirmTurnRequest(turn)));
-
-    private async Task Send(Func<int, Task<GameCommandResult>> command)
+    private bool Reconnecting => Client.Status == MatchConnectionStatus.Reconnecting;
+    private int SecondsLeft => Seconds(Client.TimeUntilDeadline);
+    private int ReconnectSeconds => Seconds(Client.ReconnectTimeRemaining);
+    private string LostReservationMessage => Client.LastResumeError switch
     {
-        if (busy || Client.Match is not { } match || match.CurrentPlayerId != Client.PlayerId || match.Result is not null)
+        ResumeError.MatchNotStarted => "Комната закрыла ваше место до начала матча.",
+        ResumeError.ReservationExpired => "Время для возврата в матч истекло.",
+        ResumeError.InvalidCredentials => "Место в матче больше недоступно.",
+        _ => "Не удалось восстановить место в матче."
+    };
+
+    protected override void OnInitialized()
+    {
+        Client.MatchChanged += OnMatchChanged;
+        previousRound = Client.Match?.Round;
+        previousPhase = Client.Match?.Phase;
+        _ = RefreshClock();
+    }
+
+    private async Task RefreshClock()
+    {
+        var lastSecond = -1;
+        var lastReconnectSecond = -1;
+        while (await timer.WaitForNextTickAsync())
+        {
+            var seconds = SecondsLeft;
+            var reconnectSeconds = ReconnectSeconds;
+            if (seconds != lastSecond || reconnectSeconds != lastReconnectSecond)
+            {
+                lastSecond = seconds;
+                lastReconnectSecond = reconnectSeconds;
+                await InvokeAsync(() =>
+                {
+                    if (!disposed)
+                        StateHasChanged();
+                });
+            }
+        }
+    }
+
+    private void OnMatchChanged() => _ = InvokeAsync(() =>
+    {
+        if (disposed)
             return;
 
+        if (previousRound != Client.Match?.Round || previousPhase != Client.Match?.Phase)
+        {
+            notice = null;
+            ownAttack = null;
+            previousRound = Client.Match?.Round;
+            previousPhase = Client.Match?.Phase;
+        }
+
+        StateHasChanged();
+    });
+
+    private Task Place(PlaceSelection action) => Send(action.Round, MatchPhase.Placement,
+        () => Client.PlaceModification(new(action.Round, action.CardId, action.AnimalId, action.SlotIndex)));
+
+    private Task Attack(AttackSelection action) => Send(action.Round, MatchPhase.Placement,
+        () => Client.SelectAttack(new(action.Round, action.AttackerId, action.TargetId)));
+
+    private Task Feed(FoodSelection action) => Send(action.Round, MatchPhase.Feeding,
+        () => Client.AllocateFood(new(action.Round, action.AnimalId, action.Amount)));
+
+    private Task Hibernate((int Round, Guid AnimalId) action) => Send(action.Round, MatchPhase.Placement,
+        () => Client.Hibernate(new(action.Round, action.AnimalId)));
+
+    private Task ConfirmPlacement(int round) => Send(round, MatchPhase.Placement, () => Client.ConfirmTurn(new(round)));
+
+    private Task ConfirmFeeding(int round) => Send(round, MatchPhase.Feeding, () => Client.ConfirmFeeding(new(round)));
+
+    private async Task Send(int round, MatchPhase phase, Func<Task<GameCommandResult>> command)
+    {
+        if (busy || !Client.CanSendCommands || Client.Match is not { } match)
+            return;
+
+        if (match.Round != round || match.Phase != phase)
+        {
+            notice = "Фаза уже сменилась.";
+            return;
+        }
+
         busy = true;
-        message = null;
+        notice = null;
         try
         {
-            var result = await command(match.TurnNumber);
-            if (result.Error is { } error)
-                message = error switch
-                {
-                    GameError.NotYourTurn or GameError.StaleTurn => "Сейчас ходит другой игрок.",
-                    GameError.TileUnavailable => "Этой модификации уже нет в лотке.",
-                    GameError.SlotOccupied => "Эта ячейка уже занята.",
-                    _ => $"Сервер отклонил действие ({error})."
-                };
+            var response = await command();
+            if (response.Error is { } error)
+            {
+                notice = ErrorMessage(error, response.Attack);
+                return;
+            }
+
+            if (response.Attack is { } resolution && Client.Match?.Round == round && Client.Match?.Phase == phase)
+            {
+                ownAttack = resolution;
+                if (resolution.AttackerDied)
+                    notice = resolution.Outcome == AttackOutcome.TailDiscarded
+                        ? "Цель сбросила «Хвост». Хищник погиб от яда."
+                        : "Цель и хищник погибли. На хищника подействовал яд.";
+            }
         }
         catch (Exception)
         {
-            message = "Не удалось выполнить запрос к серверу.";
+            if (!Reconnecting)
+                notice = "Не удалось отправить действие. Проверьте соединение и попробуйте ещё раз.";
         }
         finally
         {
@@ -89,16 +158,59 @@ else
         }
     }
 
-    private static string NameOf(ModificationType type) => type switch
+    private async Task Leave()
     {
-        ModificationType.Shell => "Панцирь",
-        ModificationType.KeenSight => "Зоркость",
-        ModificationType.Wings => "Крылья",
-        ModificationType.Fangs => "Клыки",
-        ModificationType.Legs => "Лапы",
-        ModificationType.Mimicry => "Мимикрия",
-        ModificationType.Tail => "Хвост",
-        ModificationType.Predator => "Хищник",
-        _ => type.ToString()
+        await Client.LeaveFinishedMatchAsync();
+        if (!disposed)
+            Navigation.NavigateTo("");
+    }
+
+    private static string ErrorMessage(GameError error, AttackResolution? attack) => error switch
+    {
+        GameError.NotInRoom => "Соединение с матчем недоступно.",
+        GameError.MatchNotStarted => "Матч ещё не начался.",
+        GameError.MatchFinished => "Матч уже завершился.",
+        GameError.NotYourTurn or GameError.StaleTurn or GameError.WrongPhase => "Фаза уже сменилась.",
+        GameError.AlreadyConfirmed => "Вы уже подтвердили завершение фазы.",
+        GameError.TileUnavailable => "Этой карты уже нет в лотке.",
+        GameError.AnimalNotOwned => "Ваше животное больше недоступно.",
+        GameError.InvalidSlot => "Эту ячейку нельзя использовать.",
+        GameError.SlotOccupied => "Эта ячейка уже занята.",
+        GameError.DuplicateModification => "У животного уже есть такое свойство.",
+        GameError.PredatorRequired => "У животного нет свойства «Хищник».",
+        GameError.InvalidAttackTarget => "Эта цель больше недоступна.",
+        GameError.AttackSpent => "Этот хищник уже атаковал в текущем раунде.",
+        GameError.AttackBlocked => AttackBlockedMessage(attack),
+        GameError.AnimalSleeping => "Животное спит в этом раунде.",
+        GameError.HibernationRequired => "У животного нет свойства «Спячка».",
+        GameError.PropertyCoolingDown => "Свойство ещё восстанавливается.",
+        GameError.InvalidFoodAmount => "Столько фишек нельзя назначить этому животному.",
+        _ => "Сервер отклонил действие."
     };
+
+    private static string AttackBlockedMessage(AttackResolution? attack)
+    {
+        if (attack is null)
+            return "Свойства цели заблокировали атаку.";
+
+        var defence = new (AttackBlockReason Flag, string Name)[]
+        {
+            (AttackBlockReason.Shell, "Панцирь"),
+            (AttackBlockReason.Mimicry, "Мимикрия"),
+            (AttackBlockReason.Wings, "Крылья"),
+            (AttackBlockReason.Legs, "Лапы")
+        };
+        var blockers = defence.Where(item => attack.BlockReason.HasFlag(item.Flag)).Select(item => $"«{item.Name}»");
+        return $"Атака заблокирована. Защита цели — {string.Join(", ", blockers)}.";
+    }
+
+    private static int Seconds(TimeSpan duration) => (int)Math.Ceiling(duration.TotalSeconds);
+    private static string Clock(int seconds) => TimeSpan.FromSeconds(seconds).ToString(@"mm\:ss");
+
+    public void Dispose()
+    {
+        disposed = true;
+        Client.MatchChanged -= OnMatchChanged;
+        timer.Dispose();
+    }
 }

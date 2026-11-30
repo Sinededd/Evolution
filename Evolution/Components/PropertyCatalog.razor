@@ -1,0 +1,44 @@
+@using Evolution.Shared
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<dialog @ref="dialog" class="property-catalog" aria-labelledby="catalog-title" @onkeydown="HandleKey">
+    <div class="catalog-heading">
+        <h2 id="catalog-title">Все свойства</h2>
+        <button type="button" aria-label="Закрыть справочник" @onclick="OnClose">×</button>
+    </div>
+    <ul>
+        @foreach (var property in ModificationCatalog.All)
+        {
+            <li>
+                <span class="catalog-icon"><BoardTile Type="property.Type" /></span>
+                <div><strong>@property.Name</strong><small>@property.Description</small></div>
+            </li>
+        }
+    </ul>
+</dialog>
+
+@code {
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private ElementReference dialog;
+    private IJSObjectReference? module;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/game-board.js");
+            await module.InvokeVoidAsync("showCatalog", dialog);
+        }
+    }
+
+    private Task HandleKey(KeyboardEventArgs args) =>
+        args.Key == "Escape" ? OnClose.InvokeAsync() : Task.CompletedTask;
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module is not null)
+            await module.DisposeAsync();
+    }
+}

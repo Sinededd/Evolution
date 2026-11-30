@@ -1,63 +1,88 @@
-<div class="animal-ring @(Compact ? "compact" : Animal.SlotCount > 12 ? "expanded" : "")">
-    <img class="ring-core" src="@($"images/board/{(Compact ? "40972" : "67dc5")}.svg")" alt="" />
+@using Evolution.Shared
+
+<div class="animal-ring @(Compact ? "compact" : "") @(Targetable ? "targetable" : "") @(Highlighted ? "highlighted" : "")"
+     @ondragenter:preventDefault @ondragover:preventDefault @ondrop:preventDefault
+     @ondragenter="HighlightTarget" @ondragover="HighlightTarget" @ondragleave="ClearHighlight" @ondrop="DropOnTarget">
+    <img class="ring-core" src="@($"images/board/{(Compact ? "40972" : "67dc5")}.svg")" alt="" draggable="false" />
     @if (!Compact)
     {
-        <img class="ring-guide" src="images/board/f56a0.svg" alt="" />
+        <img class="ring-guide" src="images/board/f56a0.svg" alt="" draggable="false" />
     }
-    <img class="silhouette" src="@($"images/board/{(Compact ? CompactSilhouette : "73b49")}.svg")" alt="Животное" />
-    @for (var index = 0; index < (Compact ? Slots.Length : Animal.SlotCount); index++)
+    @if (CanAttack || Targetable)
     {
-        var name = Animal.Modifications.ElementAtOrDefault(index);
-        var slot = index;
-        var nextSlot = Enumerable.Range(0, Animal.SlotCount).FirstOrDefault(i => Animal.Modifications.ElementAtOrDefault(i) is null, -1);
-        var preview = index == nextSlot ? Preview : null;
-        var (x, y) = SlotPosition(index);
-        <div class="ring-slot" style="@($"--x:{x}%;--y:{y}%")">
-            @if (index == nextSlot && !Compact)
+        <button type="button" class="silhouette-action" title="@SilhouetteLabel" aria-label="@SilhouetteLabel"
+                draggable="@(CanAttack ? "true" : "false")" @onclick="UseSilhouette"
+                @ondragstart="StartAttackDrag" @ondragend="OnAttackDragEnd">
+            <img class="silhouette" src="@SilhouetteUrl(Animal.AnimalId)" alt="" draggable="false" />
+        </button>
+    }
+    else
+    {
+        <span class="silhouette-action" tabindex="@(SilhouetteLabel is null ? null : "0")" aria-label="@(SilhouetteLabel ?? "Животное")">
+            <img class="silhouette" src="@SilhouetteUrl(Animal.AnimalId)" alt="" draggable="false" />
+            @if (SilhouetteLabel is not null)
             {
-                <button type="button" aria-label="Добавить модификацию"
-                        aria-disabled="@(!CanPlace ? "true" : "false")" @onclick="() => Place(slot)"
-                        @ondragenter:preventDefault @ondragover:preventDefault @ondrop:preventDefault @ondrop="() => Place(slot)">
-                    <BoardTile Name="@preview" Compact="Compact" />
+                <span class="attack-tooltip" role="tooltip"><strong>Атака недоступна</strong>@SilhouetteLabel</span>
+            }
+        </span>
+    }
+    @for (var index = 0; index < Positions.Length; index++)
+    {
+        var slot = index;
+        var type = Animal.Modifications.FirstOrDefault(item => item.SlotIndex == slot)?.Type;
+        var (x, y) = Positions[slot];
+        <div class="ring-slot" style="@($"--x:{x}%;--y:{y}%")">
+            @if (type is { } installed)
+            {
+                var name = ModificationCatalog.All.Single(item => item.Type == installed).Name;
+                <button type="button" title="@name" aria-label="@name" @onclick="() => OnInspect.InvokeAsync(installed)">
+                    <BoardTile Type="installed" Compact="Compact" />
+                </button>
+            }
+            else if (!Compact && CanPlace)
+            {
+                <button type="button" aria-label="@($"Добавить свойство в ячейку {slot + 1}")" @onclick="() => OnPlace.InvokeAsync(slot)"
+                        @ondragenter:preventDefault @ondragover:preventDefault @ondrop:preventDefault @ondrop:stopPropagation
+                        @ondrop="() => OnPlace.InvokeAsync(slot)">
+                    <BoardTile />
                 </button>
             }
             else
             {
-                <span title="@(name ?? preview)"><BoardTile Name="@(name ?? preview)" Compact="Compact" /></span>
+                <BoardTile Compact="Compact" />
             }
         </div>
     }
 </div>
 
 @code {
-    [Parameter, EditorRequired] public BoardAnimal Animal { get; set; } = default!;
+    [Parameter, EditorRequired] public AnimalSnapshot Animal { get; set; } = default!;
     [Parameter] public bool Compact { get; set; }
     [Parameter] public bool CanPlace { get; set; }
-    [Parameter] public string? Preview { get; set; }
+    [Parameter] public bool CanAttack { get; set; }
+    [Parameter] public bool Targetable { get; set; }
+    [Parameter] public bool Highlighted { get; set; }
+    [Parameter] public string? SilhouetteLabel { get; set; }
     [Parameter] public EventCallback<int> OnPlace { get; set; }
+    [Parameter] public EventCallback<ModificationType> OnInspect { get; set; }
+    [Parameter] public EventCallback OnAttackSelect { get; set; }
+    [Parameter] public EventCallback OnAttackDragStart { get; set; }
+    [Parameter] public EventCallback OnAttackDragEnd { get; set; }
+    [Parameter] public EventCallback<bool> OnTargetHighlight { get; set; }
+    [Parameter] public EventCallback OnTargetClick { get; set; }
+    [Parameter] public EventCallback OnTargetDrop { get; set; }
 
-    private static readonly (int X, int Y)[] Slots =
+    private static readonly (int X, int Y)[] Positions =
         [(50, 10), (68, 20), (87, 30), (87, 50), (87, 70), (68, 80),
          (50, 90), (32, 80), (13, 70), (13, 50), (13, 30), (32, 20)];
+    private static readonly string[] Silhouettes = ["73b49", "53184", "9d346", "1039e", "55654"];
 
-    private string CompactSilhouette => ((uint)Animal.AnimalId.GetHashCode() % 5) switch
-    {
-        0 => "55654", 1 => "53184", 2 => "2dbe7", 3 => "9d346", _ => "1039e"
-    };
+    internal static string SilhouetteUrl(Guid id) =>
+        $"images/board/{Silhouettes[(uint)id.GetHashCode() % Silhouettes.Length]}.svg";
 
-    private (int X, int Y) SlotPosition(int index)
-    {
-        if (index < Slots.Length)
-        {
-            var (x, y) = Slots[index];
-            return !Compact && Animal.SlotCount > Slots.Length
-                ? (50 + (x - 50) * 2 / 3, 50 + (y - 50) * 2 / 3)
-                : (x, y);
-        }
-
-        var angle = (index - Slots.Length) * Math.Tau / 18;
-        return (50 + (int)(43 * Math.Sin(angle)), 50 - (int)(44 * Math.Cos(angle)));
-    }
-
-    private Task Place(int index) => OnPlace.InvokeAsync(index);
+    private Task UseSilhouette() => Targetable ? OnTargetClick.InvokeAsync() : OnAttackSelect.InvokeAsync();
+    private Task StartAttackDrag() => CanAttack ? OnAttackDragStart.InvokeAsync() : Task.CompletedTask;
+    private Task HighlightTarget() => Targetable ? OnTargetHighlight.InvokeAsync(true) : Task.CompletedTask;
+    private Task ClearHighlight() => Targetable ? OnTargetHighlight.InvokeAsync(false) : Task.CompletedTask;
+    private Task DropOnTarget() => Targetable ? OnTargetDrop.InvokeAsync() : Task.CompletedTask;
 }

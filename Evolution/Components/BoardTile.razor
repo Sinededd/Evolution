@@ -1,37 +1,48 @@
-<span class="tile @(Compact ? "compact" : "")">
-    <img src="@($"images/board/{Art.Surface}.svg")" alt="" draggable="false" />
+@using Evolution.Shared
+
+<span class="tile @(Art.Symbol is not null ? "symbol-tile" : "")" style="@(Art.Color is { } color ? $"--tile-color:{color}" : null)" aria-hidden="true">
+    @if (Art.Surface is { } surface)
+    {
+        <img class="tile-surface" src="@($"images/board/{surface}.svg")" alt="" draggable="false" />
+    }
     @if (Art.Icon is { } icon)
     {
         <img class="tile-icon" src="@($"images/board/{icon}.svg")" alt="" draggable="false" />
     }
-    else if (!string.IsNullOrEmpty(Name))
+    else if (Art.Symbol is { } symbol)
     {
-        <span class="tile-icon" aria-hidden="true">@Name[0]</span>
+        <span class="tile-icon">@symbol</span>
     }
 </span>
 
 @code {
-    [Parameter] public string? Name { get; set; }
+    [Parameter] public ModificationType? Type { get; set; }
     [Parameter] public bool Compact { get; set; }
+    [Parameter] public bool Starter { get; set; }
 
-    private (string Surface, string? Icon) Art => (Name, Compact) switch
+    private (string? Surface, string? Icon, string? Symbol, string? Color) Art => (Type, Compact, Starter) switch
     {
-        ("Панцирь", false) => ("8eb52", "81554"),
-        ("Зоркость", false) => ("a14c8", "8077e"),
-        ("Крылья", false) => ("09140", "51880"),
-        ("Клыки", false) => ("bdc26", "fbc19"),
-        ("Лапы", false) => ("268e0", "a960d"),
-        ("Мимикрия", false) => ("9e2cc", "ef31d"),
-        ("Хвост", false) => ("036c3", "c5796"),
-        ("Новое животное", false) => ("577ef", "ec411"),
-        ("Панцирь", true) => ("b184a", "712a5"),
-        ("Зоркость", true) => ("9044b", "0a923"),
-        ("Крылья", true) => ("d24ff", "19d9e"),
-        ("Клыки", true) => ("9d671", "2de2f"),
-        ("Лапы", true) => ("e8b1d", "f0590"),
-        ("Мимикрия", true) => ("8fa36", "f80df"),
-        ("Хвост", true) => ("38127", "7b028"),
-        (_, true) => ("de9b2", null),
-        _ => ("bbbb8", null)
+        (_, _, true) => ("577ef", "ec411", null, null),
+        (ModificationType.Shell, false, _) => ("8eb52", "81554", null, null),
+        (ModificationType.KeenSight, false, _) => ("a14c8", "8077e", null, null),
+        (ModificationType.Wings, false, _) => ("09140", "51880", null, null),
+        (ModificationType.Fangs, false, _) => ("bdc26", "fbc19", null, null),
+        (ModificationType.Legs, false, _) => ("268e0", "a960d", null, null),
+        (ModificationType.Mimicry, false, _) => ("9e2cc", "ef31d", null, null),
+        (ModificationType.Tail, false, _) => ("036c3", "c5796", null, null),
+        (ModificationType.Shell, true, _) => ("b184a", "712a5", null, null),
+        (ModificationType.KeenSight, true, _) => ("9044b", "0a923", null, null),
+        (ModificationType.Wings, true, _) => ("d24ff", "19d9e", null, null),
+        (ModificationType.Fangs, true, _) => ("9d671", "2de2f", null, null),
+        (ModificationType.Legs, true, _) => ("e8b1d", "f0590", null, null),
+        (ModificationType.Mimicry, true, _) => ("8fa36", "f80df", null, null),
+        (ModificationType.Tail, true, _) => ("38127", "7b028", null, null),
+        (ModificationType.Predator, _, _) => (null, null, "⚔", "#ead4cc"),
+        (ModificationType.Hibernation, _, _) => (null, null, "☾", "#e5deed"),
+        (ModificationType.Poisonous, _, _) => (null, null, "☠︎", "#efd9cd"),
+        (ModificationType.Scavenger, _, _) => (null, null, "✦", "#eadfc6"),
+        (ModificationType.Antidote, _, _) => (null, null, "✚", "#dce8d8"),
+        (_, true, _) => ("de9b2", null, null, null),
+        _ => ("bbbb8", null, null, null)
     };
 }

@@ -1,159 +1,453 @@
+@using Evolution.Shared
+
 <div class="game-board">
     <header class="board-header">
-        <h1><a href="" aria-label="На главную"><img src="images/board/ff3ca.svg" alt="" /></a>Эволюция</h1>
-        <div class="board-phase"><span>Ход @Turn.ToString("00")</span> @(PhaseLabel ?? "Развитие")</div>
+        <h1><a href="" aria-label="В лобби"><img src="images/board/ff3ca.svg" alt="" /></a>Эволюция</h1>
+        <div class="board-meta">
+            <span class="tag">Раунд @Match.Round / @Match.RoundLimit</span>
+            <strong>@PhaseLabel</strong>
+            <span class="tag">@MyPoints очк.</span>
+        </div>
     </header>
 
-    <section aria-label="Соперники" class="opponents">
-        <h2>Соперники</h2>
-        <div class="opponent-grid">
-            @foreach (var opponent in Snapshot.Players.Where(p => p.PlayerId != PlayerId))
+    @if (Reconnecting)
+    {
+        <div class="reconnect-banner" role="status">
+            <div><strong>Восстанавливаем соединение</strong><small>Возвращаем поле и ваш лоток</small></div>
+            <span aria-label="Осталось времени на попытку возврата">@FormatClock(ReconnectSeconds)</span>
+        </div>
+    }
+
+    @if (Match.Result is { } result)
+    {
+        <section class="final-score" aria-labelledby="final-title">
+            <h2 id="final-title">@FinalTitle(result)</h2>
+            <p>Матч завершён · @Match.CompletedRound раундов</p>
+            <ol>
+                @foreach (var score in result.Scores.OrderByDescending(item => item.Points))
+                {
+                    var winner = result.WinnerIds.Contains(score.PlayerId);
+                    <li class="@(winner ? "winner" : "")">
+                        <span>@(score.PlayerId == PlayerId ? "Вы" : NameOf(score.PlayerId))</span>
+                        <strong>@score.Points очк.</strong>
+                    </li>
+                }
+            </ol>
+            <button type="button" class="outline" disabled="@Reconnecting" @onclick="OnLeave">В лобби</button>
+        </section>
+    }
+    else
+    {
+        <section aria-label="Соперники" class="opponents @(Reconnecting ? "reconnecting-field" : "")">
+            <h2>Соперники</h2>
+            @foreach (var capacity in OpponentCapacities)
             {
-                var animals = Snapshot.Animals.Where(a => a.PlayerId == opponent.PlayerId).ToArray();
-                var offset = Math.Clamp(offsets.GetValueOrDefault(opponent.PlayerId), 0, Math.Max(0, animals.Length - 3));
-                <article @key="opponent.PlayerId">
-                    <h3>
-                        @opponent.Name
-                        @if (DemoAvatar(opponent.Name) is { } avatar)
+                <div class="opponent-grid @(capacity == 3 ? "opponents-wide" : "opponents-narrow")">
+                    @foreach (var opponent in Match.Players.Where(player => player.PlayerId != PlayerId))
+                    {
+                        var animals = opponent.Animals;
+                        var offset = Math.Clamp(offsets.GetValueOrDefault(opponent.PlayerId), 0, Math.Max(0, animals.Count - capacity));
+                        var hiddenRight = Math.Max(0, animals.Count - offset - capacity);
+                        var status = OpponentStatus(opponent);
+                        <article @key="opponent.PlayerId">
+                            <h3>
+                                <span class="opponent-score">@PointsOf(opponent.PlayerId) очк.</span>
+                                @if (status is not null)
+                                {
+                                    <span class="opponent-status">@status</span>
+                                }
+                                <strong>@opponent.Name</strong>
+                                <span class="avatar" aria-hidden="true">@Initial(opponent.Name)</span>
+                            </h3>
+                            <div class="opponent-card">
+                                @if (animals.Count == 0)
+                                {
+                                    <p>Пока нет животных</p>
+                                }
+                                else
+                                {
+                                    @if (offset > 0)
+                                    {
+                                        <button type="button" class="scroll-arrow" aria-label="@($"Предыдущие животные игрока {opponent.Name}, скрыто {offset}")"
+                                                @onclick="() => offsets[opponent.PlayerId] = offset - 1">
+                                            <img src="images/board/fd21c.svg" alt="" /><small>+@offset</small>
+                                        </button>
+                                    }
+                                    @foreach (var animal in animals.Skip(offset).Take(capacity))
+                                    {
+                                        <AnimalRing Animal="animal" Compact="true" Targetable="TargetSelectionOpen"
+                                                    Highlighted="@(highlightedTarget == animal.AnimalId)"
+                                                    SilhouetteLabel="@(TargetSelectionOpen ? $"Цель игрока {opponent.Name}" : null)"
+                                                    OnTargetHighlight="highlight => HighlightTarget(animal.AnimalId, highlight)"
+                                                    OnTargetClick="() => Target(animal.AnimalId, fromDrag: false)"
+                                                    OnTargetDrop="() => Target(animal.AnimalId, fromDrag: true)"
+                                                    OnInspect="type => Inspect(type, animal.AnimalId)" @key="animal.AnimalId" />
+                                    }
+                                    @if (hiddenRight > 0)
+                                    {
+                                        <button type="button" class="scroll-arrow" aria-label="@($"Следующие животные игрока {opponent.Name}, скрыто {hiddenRight}")"
+                                                @onclick="() => offsets[opponent.PlayerId] = offset + 1">
+                                            <img src="images/board/991ad.svg" alt="" /><small>+@hiddenRight</small>
+                                        </button>
+                                    }
+                                }
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+        </section>
+
+        <div class="field-layout @(Property is not null ? "with-property" : "") @(Reconnecting ? "reconnecting-field" : "")">
+            <section class="own-field" aria-labelledby="own-title">
+                <h2 id="own-title">Ваши животные <span class="tag">@OwnAnimals.Count</span></h2>
+                <div class="own-animals">
+                    @foreach (var animal in OwnAnimals)
+                    {
+                        var attack = attacks.GetValueOrDefault(animal.AnimalId);
+                        <div class="own-animal" @key="animal.AnimalId">
+                            <AnimalRing Animal="animal" CanPlace="@(CanPlace && !animal.Sleeping)" CanAttack="@CanAttack(animal)"
+                                        SilhouetteLabel="@AttackHint(animal)" OnPlace="slot => Place(animal.AnimalId, slot)"
+                                        OnInspect="type => Inspect(type, animal.AnimalId)"
+                                        OnAttackSelect="() => SelectAttacker(animal, fromDrag: false)"
+                                        OnAttackDragStart="() => SelectAttacker(animal, fromDrag: true)"
+                                        OnAttackDragEnd="EndAttackDrag" />
+                            <div class="animal-actions">
+                                @if (Match.Phase == MatchPhase.Feeding)
+                                {
+                                    @if (animal.Sleeping)
+                                    {
+                                        <span>Спит</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="food-count">@(animal.FoodFromProperties + animal.AssignedFood) / @animal.FoodRequired еды</span>
+                                        <div class="food-adjust">
+                                            <button type="button" disabled="@(!CanFeed || animal.AssignedFood == 0)" aria-label="Снять фишку"
+                                                    @onclick="() => Allocate(animal, -1)">−</button>
+                                            <button type="button" disabled="@(!CanFeed || Tray.UnassignedFood == 0 || !NeedsFood(animal))" aria-label="Добавить фишку"
+                                                    @onclick="() => Allocate(animal, 1)">+</button>
+                                        </div>
+                                    }
+                                }
+                                else if (attack is not null)
+                                {
+                                    <span class="attack-status">
+                                        Атакует «@NameOf(attack.TargetPlayerId)»
+                                        <span class="target-thumbnail"><img src="@AnimalRing.SilhouetteUrl(attack.TargetBeforeAttack.AnimalId)" alt="Цель" /></span>
+                                        <span>· @AttackOutcomeText(attack)</span>
+                                    </span>
+                                }
+                                else if (CanAttack(animal))
+                                {
+                                    <button type="button" class="outline attack-button" aria-pressed="@(selectedAttacker == animal.AnimalId)"
+                                            @onclick="() => SelectAttacker(animal, fromDrag: false)">
+                                        @(selectedAttacker == animal.AnimalId ? "Отменить выбор" : "Атаковать")
+                                    </button>
+                                }
+                                else if (animal.Sleeping)
+                                {
+                                    <span>Спит</span>
+                                }
+                            </div>
+                        </div>
+                    }
+                    @if (Match.Phase == MatchPhase.Placement)
+                    {
+                        <button type="button" class="new-animal" disabled="@(!CanPlace)" @onclick="() => Place(null, 0)"
+                                @ondragenter:preventDefault @ondragover:preventDefault @ondrop:preventDefault @ondrop="() => Place(null, 0)">
+                            <span class="starter-tile"><BoardTile Starter="true" /></span>
+                            <strong>Новое животное</strong>
+                            <small>@(selectedCard is not null ? "Поместите карту сюда" : "Перетащите карту")</small>
+                        </button>
+                    }
+                    @if (OwnAnimals.Count == 0 && Match.Phase == MatchPhase.Feeding)
+                    {
+                        <p class="empty-animals">У вас пока нет животных.</p>
+                    }
+                </div>
+            </section>
+
+            @if (Property is { } property)
+            {
+                <PropertyPanel Property="property" Round="Match.Round" Animal="InspectedAnimal" CanSleep="CanSleep"
+                               OnClose="CloseProperty" OnCatalog="ShowCatalog" OnHibernate="Hibernate" />
+            }
+        </div>
+
+        <section class="turn-tray" aria-label="@PhaseLabel">
+            @if (Match.Phase == MatchPhase.Feeding)
+            {
+                <div>
+                    <h2>Фишки еды @if (Match.FoodSupply is { } supply) { <span class="tag">Общий запас @supply.Total</span> }</h2>
+                    <p class="remaining-food"><strong>@Tray.UnassignedFood</strong> фишек осталось распределить</p>
+                </div>
+            }
+            else
+            {
+                <div>
+                    <div class="tray-heading">
+                        <h2>Доступные свойства <span class="tag">@Tray.Tiles.Count</span></h2>
+                        @if (Property is null)
                         {
-                            <span class="avatar avatar-art">
-                                <img src="@($"images/board/{avatar}.svg")" alt="" />
-                                @opponent.Name.FirstOrDefault()
-                            </span>
-                        }
-                        else
-                        {
-                            <span class="avatar">@opponent.Name.FirstOrDefault()</span>
-                        }
-                    </h3>
-                    <div class="opponent-card">
-                        @if (animals.Length == 0)
-                        {
-                            <p>Пока нет животных</p>
-                        }
-                        else
-                        {
-                            @if (offset > 0)
-                            {
-                                <button class="scroll-arrow" aria-label="Предыдущие животные"
-                                        @onclick="() => offsets[opponent.PlayerId] = offset - 1">
-                                    <img src="images/board/fd21c.svg" alt="" /><small>+@offset</small>
-                                </button>
-                            }
-                            @foreach (var animal in animals.Skip(offset).Take(3))
-                            {
-                                <AnimalRing Animal="animal" Compact="true" @key="animal.AnimalId" />
-                            }
-                            @if (animals.Length > offset + 3)
-                            {
-                                <button class="scroll-arrow" aria-label="Следующие животные"
-                                        @onclick="() => offsets[opponent.PlayerId] = offset + 1">
-                                    <img src="images/board/991ad.svg" alt="" /><small>+@(animals.Length - offset - 3)</small>
-                                </button>
-                            }
+                            <button type="button" class="catalog-link" @onclick="ShowCatalog">Все свойства</button>
                         }
                     </div>
-                </article>
+                    <div class="tray-items @(!PlacementOpen ? "locked-tray" : "")">
+                        @foreach (var tile in Tray.Tiles)
+                        {
+                            <button type="button" draggable="@(CanPlace ? "true" : "false")" aria-pressed="@(selectedCard == tile.TileId)"
+                                    @onclick="() => InspectCard(tile)" @ondragstart="() => SelectCard(tile.TileId)" @key="tile.TileId">
+                                <span class="tray-tile"><BoardTile Type="tile.Type" /></span>
+                                <small>@NameOf(tile.Type)</small>
+                            </button>
+                        }
+                    </div>
+                </div>
             }
-        </div>
-    </section>
 
-    <section class="own-field" aria-labelledby="own-heading">
-        <h2 id="own-heading">Ваши животные <span>@OwnAnimals.Length.ToString("00")</span></h2>
-        <div class="own-animals">
-            @foreach (var animal in OwnAnimals)
-            {
-                <AnimalRing Animal="animal" CanPlace="CanPlace" Preview="@(Pending?.AnimalId == animal.AnimalId ? PendingName : null)"
-                            OnPlace="slot => Place(animal.AnimalId, slot)" @key="animal.AnimalId" />
-            }
-            <button class="new-animal" aria-disabled="@(!CanPlace || StarterName is not null ? "true" : "false")" @onclick="() => Place(null, 0)"
-                    @ondragenter:preventDefault @ondragover:preventDefault @ondrop:preventDefault @ondrop="() => Place(null, 0)">
-                <BoardTile Name="@((StarterName ?? (Pending is { AnimalId: null } ? PendingName : null)) ?? "Новое животное")" />
-                <strong>Новое животное</strong>
-                <small>@(StarterName is not null || Pending is { AnimalId: null } ? "Ожидает подтверждения" : "Перетащите модификацию")</small>
-            </button>
-        </div>
-    </section>
-
-    <section class="turn-tray" aria-labelledby="tray-heading">
-        <div>
-            <h2 id="tray-heading">Доступные модификации <span>@Snapshot.Hand.Count.ToString("00")</span></h2>
-            <div class="tray-items">
-                @foreach (var modification in Snapshot.Hand)
+            <div class="turn-actions">
+                <div class="clock">
+                    <img src="images/board/0e01b.svg" alt="" /> @(Match.Phase == MatchPhase.Feeding ? "До конца кормления" : "До конца выкладки")
+                    <strong>@(Reconnecting ? "—" : FormatClock(SecondsLeft))</strong>
+                </div>
+                <progress max="@(Match.Phase == MatchPhase.Feeding ? 30 : 60)" value="@(Reconnecting ? 0 : SecondsLeft)" aria-label="Осталось времени"></progress>
+                @if (Notice is not null || WaitingMessage is not null || TargetSelectionOpen)
                 {
-                    var selected = selectedModificationId == modification.ModificationId;
-                    <button type="button" disabled="@(!CanPlay || Pending is not null)"
-                            draggable="@(CanPlay && Pending is null ? "true" : "false")"
-                            aria-pressed="@(selected ? "true" : "false")" @key="modification.ModificationId"
-                            @onclick="() => Select(modification.ModificationId)"
-                            @ondragstart="() => Select(modification.ModificationId)">
-                        <BoardTile Name="@modification.Name" />
-                        <small>@modification.Name</small>
-                    </button>
+                    <p class="board-notice" role="status">@(Notice ?? (TargetSelectionOpen ? "Выберите животное соперника" : WaitingMessage))</p>
                 }
+                <button type="button" class="confirm" disabled="@(Match.Phase == MatchPhase.Feeding ? !CanFeed : !CanPlace)" @onclick="Confirm">
+                    @ConfirmLabel
+                    <img src="images/board/5e106.svg" alt="" />
+                </button>
             </div>
-        </div>
-        <div class="turn-actions">
-            @if (ShowTimer)
-            {
-                <div class="clock"><img src="images/board/0e01b.svg" alt="" /> До конца хода <strong>@TimeLeft</strong></div>
-                <progress max="84" value="@SecondsLeft" aria-label="Осталось времени"></progress>
-            }
-            @if (Notice is not null)
-            {
-                <p class="board-notice" role="status">@Notice</p>
-            }
-            <button class="confirm" disabled="@(!CanConfirm)" @onclick="Confirm">
-                Подтвердить ход <img src="images/board/5e106.svg" alt="" />
-            </button>
-        </div>
-    </section>
+        </section>
+    }
+
+    @if (catalogOpen)
+    {
+        <PropertyCatalog OnClose="CloseCatalog" />
+    }
 </div>
 
 @code {
-    [Parameter, EditorRequired] public BoardSnapshot Snapshot { get; set; } = default!;
+    [Parameter, EditorRequired] public MatchSnapshot Match { get; set; } = default!;
+    [Parameter, EditorRequired] public TraySnapshot Tray { get; set; } = default!;
     [Parameter, EditorRequired] public Guid PlayerId { get; set; }
-    [Parameter] public PlaceSelection? Pending { get; set; }
-    [Parameter] public int Turn { get; set; }
-    [Parameter] public string? PhaseLabel { get; set; }
-    [Parameter] public string? Notice { get; set; }
     [Parameter] public int SecondsLeft { get; set; }
-    [Parameter] public bool ShowTimer { get; set; } = true;
-    [Parameter] public bool CanPlay { get; set; } = true;
-    [Parameter] public bool AllowEmptyConfirm { get; set; }
-    [Parameter] public string? StarterName { get; set; }
+    [Parameter] public int ReconnectSeconds { get; set; }
+    [Parameter] public bool Reconnecting { get; set; }
+    [Parameter] public bool CommandsEnabled { get; set; } = true;
+    [Parameter] public string? Notice { get; set; }
+    [Parameter] public AttackResolution? OwnAttack { get; set; }
     [Parameter] public EventCallback<PlaceSelection> OnPlace { get; set; }
-    [Parameter] public EventCallback OnConfirm { get; set; }
+    [Parameter] public EventCallback<AttackSelection> OnAttack { get; set; }
+    [Parameter] public EventCallback<FoodSelection> OnFood { get; set; }
+    [Parameter] public EventCallback<int> OnConfirmPlacement { get; set; }
+    [Parameter] public EventCallback<int> OnConfirmFeeding { get; set; }
+    [Parameter] public EventCallback<(int Round, Guid AnimalId)> OnHibernate { get; set; }
+    [Parameter] public EventCallback OnLeave { get; set; }
 
-    private readonly Dictionary<Guid, int> offsets = new();
-    private Guid? selectedModificationId;
-    private BoardAnimal[] OwnAnimals => Snapshot.Animals.Where(a => a.PlayerId == PlayerId).ToArray();
-    private string TimeLeft => TimeSpan.FromSeconds(SecondsLeft).ToString(@"mm\:ss");
-    private string? PendingName => Snapshot.Hand.FirstOrDefault(item => item.ModificationId == Pending?.ModificationId)?.Name;
-    private bool CanConfirm => CanPlay && (AllowEmptyConfirm || Pending is not null);
-    private bool CanPlace => CanPlay && Pending is null && Snapshot.Hand.Any(item => item.ModificationId == selectedModificationId);
+    private static readonly int[] OpponentCapacities = [3, 2];
+    private readonly Dictionary<Guid, int> offsets = [];
+    private readonly Dictionary<Guid, AttackResolution> attacks = [];
+    private Guid? selectedCard;
+    private Guid? selectedAttacker;
+    private Guid? highlightedTarget;
+    private Guid? inspectedAnimalId;
+    private ModificationType? inspectedProperty;
+    private bool draggingAttack;
+    private bool catalogOpen;
+    private int currentRound;
 
-    private static string? DemoAvatar(string name) => name switch
+    private PlayerBoard Me => Match.Players.Single(player => player.PlayerId == PlayerId);
+    private IReadOnlyList<AnimalSnapshot> OwnAnimals => Me.Animals;
+    private int MyPoints => PointsOf(PlayerId);
+    private bool PlacementOpen => Match.Phase == MatchPhase.Placement && !Me.PlacementConfirmed && !Reconnecting;
+    private bool CanPlace => CommandsEnabled && PlacementOpen;
+    private bool CanFeed => CommandsEnabled && !Reconnecting && Match.Phase == MatchPhase.Feeding && !Me.FeedingConfirmed;
+    private bool TargetSelectionOpen => CanPlace && selectedAttacker is not null;
+    private ModificationDefinition? Property => ModificationCatalog.All.FirstOrDefault(item => item.Type == inspectedProperty);
+    private AnimalSnapshot? InspectedAnimal => Match.Players.SelectMany(player => player.Animals)
+        .FirstOrDefault(animal => animal.AnimalId == inspectedAnimalId && animal.Modifications.Any(item => item.Type == inspectedProperty));
+    private bool CanSleep => CanPlace && inspectedProperty == ModificationType.Hibernation &&
+        InspectedAnimal is { Sleeping: false, HibernationReadyRound: { } ready } animal &&
+        Match.Round >= ready && OwnAnimals.Any(owned => owned.AnimalId == animal.AnimalId);
+
+    private string PhaseLabel => Match.Phase switch
     {
-        "Мира" => "998a7",
-        "Ян" => "b251b",
-        "Лея" => "3f9a8",
+        MatchPhase.Finished => "Матч завершён",
+        _ when Reconnecting => "Восстановление",
+        MatchPhase.Feeding => "Кормление",
+        _ when Me.PlacementConfirmed => "Ожидание",
+        _ => "Выкладка"
+    };
+
+    private string ConfirmLabel => Match.Phase == MatchPhase.Feeding
+        ? Me.FeedingConfirmed ? "Кормление завершено" : "Завершить кормление"
+        : Me.PlacementConfirmed ? "Ход завершён" : "Завершить ход";
+
+    private string? WaitingMessage => (Match.Phase, Me.PlacementConfirmed, Me.FeedingConfirmed) switch
+    {
+        (MatchPhase.Placement, true, _) => "Ждём подтверждения соперников",
+        (MatchPhase.Feeding, _, true) => "Ждём завершения кормления",
         _ => null
     };
 
-    private void Select(Guid id) => selectedModificationId = id;
-
-    private Task Place(Guid? animalId, int slotIndex) =>
-        CanPlace && (animalId is not null || StarterName is null) && selectedModificationId is Guid id
-            ? OnPlace.InvokeAsync(new PlaceSelection(id, animalId, slotIndex))
-            : Task.CompletedTask;
-
-    private async Task Confirm()
+    protected override void OnParametersSet()
     {
-        if (!CanConfirm)
+        if (currentRound != Match.Round)
+        {
+            currentRound = Match.Round;
+            selectedCard = null;
+            ClearAttackSelection();
+            attacks.Clear();
+        }
+        if (!PlacementOpen || !Tray.Tiles.Any(tile => tile.TileId == selectedCard))
+            selectedCard = null;
+
+        if (!PlacementOpen || !OwnAnimals.Any(animal => animal.AnimalId == selectedAttacker && !animal.AttackSpent && !animal.Sleeping))
+            ClearAttackSelection();
+
+        if (Reconnecting)
+            catalogOpen = false;
+
+        RememberAttack(Match.LastAttack);
+        RememberAttack(OwnAttack);
+    }
+
+    private void RememberAttack(AttackResolution? attack)
+    {
+        if (attack is { Outcome: not AttackOutcome.Blocked } && attack.Round == Match.Round &&
+            (!attacks.TryGetValue(attack.AttackerId, out var previous) || previous.Revision < attack.Revision))
+            attacks[attack.AttackerId] = attack;
+    }
+
+    private string? OpponentStatus(PlayerBoard opponent)
+    {
+        if (opponent.SeatExpired)
+            return "Выбыл";
+        if (!opponent.Connected)
+            return "Отключён";
+        if (Match.Phase == MatchPhase.Feeding)
+            return opponent.FeedingConfirmed ? "Готов" : "Кормит";
+        if (opponent.PlacementConfirmed)
+            return "Готов";
+        return Me.PlacementConfirmed ? "Играет" : null;
+    }
+
+    private string FinalTitle(MatchResult result) => result.WinnerIds.Count > 1 ? "Ничья"
+        : result.WinnerIds.Contains(PlayerId) ? "Вы победили"
+        : result.WinnerIds.FirstOrDefault() is var winner && winner != Guid.Empty ? $"Победитель · {NameOf(winner)}"
+        : "Матч завершён";
+
+    private int PointsOf(Guid id) => Match.Scores.FirstOrDefault(score => score.PlayerId == id)?.Points ?? 0;
+    private string NameOf(Guid id) => Match.Players.FirstOrDefault(player => player.PlayerId == id)?.Name ?? "Соперник";
+    private static string NameOf(ModificationType type) => ModificationCatalog.All.Single(item => item.Type == type).Name;
+    private static string Initial(string name) => string.IsNullOrEmpty(name) ? "?" : System.Globalization.StringInfo.GetNextTextElement(name).ToUpperInvariant();
+    private static string FormatClock(int seconds) => TimeSpan.FromSeconds(seconds).ToString(@"mm\:ss");
+    private static bool NeedsFood(AnimalSnapshot animal) => animal.FoodFromProperties + animal.AssignedFood < animal.FoodRequired;
+
+    private static string AttackOutcomeText(AttackResolution attack) => attack.Outcome switch
+    {
+        AttackOutcome.TailDiscarded when attack.AntidoteUsed => "Хвост сброшен · сработало противоядие",
+        AttackOutcome.TailDiscarded => "Хвост сброшен",
+        AttackOutcome.TargetKilled when attack.AntidoteUsed => "Цель погибла · сработало противоядие",
+        AttackOutcome.TargetKilled => "Цель погибла",
+        _ => "Атака заблокирована"
+    };
+
+    private void Inspect(ModificationType type, Guid? animalId)
+    {
+        inspectedProperty = type;
+        inspectedAnimalId = animalId;
+    }
+
+    private void InspectCard(TrayTile tile)
+    {
+        Inspect(tile.Type, null);
+        SelectCard(tile.TileId);
+    }
+
+    private void SelectCard(Guid cardId)
+    {
+        if (CanPlace)
+        {
+            selectedCard = cardId;
+            ClearAttackSelection();
+        }
+    }
+
+    private Task Place(Guid? animalId, int slot) => CanPlace && selectedCard is { } cardId
+        ? OnPlace.InvokeAsync(new PlaceSelection(Match.Round, cardId, animalId, slot))
+        : Task.CompletedTask;
+
+    private bool CanAttack(AnimalSnapshot animal) => CanPlace && !animal.AttackSpent && !animal.Sleeping &&
+        animal.Modifications.Any(item => item.Type == ModificationType.Predator);
+
+    private string? AttackHint(AnimalSnapshot animal) => CanAttack(animal) ? "Выбрать хищника"
+        : !animal.Modifications.Any(item => item.Type == ModificationType.Predator) && PlacementOpen
+            ? "У животного нет свойства «Хищник»." : null;
+
+    private void SelectAttacker(AnimalSnapshot animal, bool fromDrag)
+    {
+        if (!CanAttack(animal))
             return;
 
-        await OnConfirm.InvokeAsync();
-        selectedModificationId = null;
+        if (!fromDrag && selectedAttacker == animal.AnimalId)
+        {
+            ClearAttackSelection();
+            return;
+        }
+
+        selectedAttacker = animal.AnimalId;
+        highlightedTarget = null;
+        selectedCard = null;
+        draggingAttack = fromDrag;
     }
+
+    private void HighlightTarget(Guid targetId, bool highlight)
+    {
+        if (draggingAttack && highlight)
+            highlightedTarget = targetId;
+        else if (highlightedTarget == targetId)
+            highlightedTarget = null;
+    }
+
+    private void EndAttackDrag()
+    {
+        if (draggingAttack)
+            ClearAttackSelection();
+    }
+
+    private async Task Target(Guid targetId, bool fromDrag)
+    {
+        if (TargetSelectionOpen && selectedAttacker is { } attacker && fromDrag == draggingAttack)
+        {
+            ClearAttackSelection();
+            await OnAttack.InvokeAsync(new AttackSelection(Match.Round, attacker, targetId));
+        }
+    }
+
+    private void ClearAttackSelection()
+    {
+        selectedAttacker = null;
+        highlightedTarget = null;
+        draggingAttack = false;
+    }
+
+    private Task Allocate(AnimalSnapshot animal, int change) =>
+        OnFood.InvokeAsync(new FoodSelection(Match.Round, animal.AnimalId, animal.AssignedFood + change));
+
+    private Task Confirm() => Match.Phase == MatchPhase.Feeding
+        ? OnConfirmFeeding.InvokeAsync(Match.Round)
+        : OnConfirmPlacement.InvokeAsync(Match.Round);
+
+    private Task Hibernate() => CanSleep && inspectedAnimalId is { } id
+        ? OnHibernate.InvokeAsync((Match.Round, id))
+        : Task.CompletedTask;
+
+    private void CloseProperty() => inspectedProperty = null;
+    private void ShowCatalog() => catalogOpen = true;
+    private void CloseCatalog() => catalogOpen = false;
 }
