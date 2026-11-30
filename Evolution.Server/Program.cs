@@ -3,6 +3,7 @@ using Evolution.Shared;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSignalR();
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<LobbyService>();
 
 const string developmentClient = "DevelopmentClient";
